@@ -9,7 +9,7 @@ const texts = (blocks: Block[]) => blocks.filter((b): b is HeadingBlock => b.kin
 
 describe("outline helpers", () => {
   test("numbers 1, 1.1, 1.1.1 from the shallowest level used, replacing old numbers", () => {
-    const blocks = [heading("Intro", 2), paragraph("x"), heading("Scope", 3), heading("9. Out", 3), heading("Detail", 3), heading("Design", 2), heading("<b>API</b>", 3)];
+    const blocks = [heading("Intro", 2), paragraph("x"), heading("Scope", 3), heading("Out", 3), heading("Detail", 3), heading("Design", 2), heading("<b>API</b>", 3)];
     expect(numberHeadings(blocks)).toBe(6);
     expect(texts(blocks)).toEqual(["2:1 Intro", "3:1.1 Scope", "3:1.2 Out", "3:1.3 Detail", "2:2 Design", "3:2.1 <b>API</b>"]);
     expect(numberHeadings(blocks)).toBe(0);
@@ -30,16 +30,49 @@ describe("outline helpers", () => {
     };
     expect(numbered("2024 roadmap", "3 little pigs", "Notes")).toEqual(["1 2024 roadmap", "2 3 little pigs", "3 Notes"]);
     expect(numbered("7 dwarfs", "3 pigs")).toEqual(["1 7 dwarfs", "2 3 pigs"]);
-    // One added, one taken out, the first taken out.
+    expect(numbered("1.5 million users", "3.14 is pi", "2.0 release notes")).toEqual(["1 1.5 million users", "2 3.14 is pi", "3 2.0 release notes"]);
+    expect(numbered("1.4.2 Fixed the save", "1.4.1 First")).toEqual(["1 1.4.2 Fixed the save", "2 1.4.1 First"]);
+    expect(numbered("3.5mm jacks", "1.5 litre bottles")).toEqual(["1 3.5mm jacks", "2 1.5 litre bottles"]);
+    // One added, one moved, one taken out, the first taken out; "3." as a person writes it.
     expect(numbered("1 Intro", "New", "2 Body")).toEqual(["1 Intro", "2 New", "3 Body"]);
-    expect(numbered("1 Intro", "3 End")).toEqual(["1 Intro", "2 End"]);
-    expect(numbered("2 Body", "3 End")).toEqual(["1 Body", "2 End"]);
+    expect(numbered("2 Body", "1 Intro", "3 End")).toEqual(["1 Body", "2 Intro", "3 End"]);
+    expect(numbered("1 Intro", "3 Design", "4 End")).toEqual(["1 Intro", "2 Design", "3 End"]);
+    expect(numbered("2 Body", "3 More", "4 End")).toEqual(["1 Body", "2 More", "3 End"]);
+    expect(numbered("1. Intro", "2. Body")).toEqual(["1 Intro", "2 Body"]);
+    // Not sure: kept.
+    expect(numbered("1 Intro", "3 little pigs")).toEqual(["1 Intro", "2 3 little pigs"]);
     const blocks = [heading("2024 roadmap", 2), heading("3 little pigs", 2)];
     expect(unnumberHeadings(blocks)).toBe(0);
     numberHeadings(blocks);
     expect(numberHeadings(blocks)).toBe(0);
     expect(unnumberHeadings(blocks)).toBe(2);
     expect(texts(blocks)).toEqual(["2:2024 roadmap", "2:3 little pigs"]);
+  });
+
+  test("a sub-heading's number is one when it is of its section", () => {
+    const outline = (...lines: [number, string][]) => lines.map(([level, line]) => heading(line, level as 1 | 2 | 3));
+    const after = (blocks: HeadingBlock[]) => (numberHeadings(blocks), blocks.map((block) => block.html));
+    expect(after(outline([1, "1 Intro"], [2, "1.1 Cost"], [2, "1.5 million users"]))).toEqual(["1 Intro", "1.1 Cost", "1.2 1.5 million users"]);
+    // The second section moved to the front with its own.
+    expect(after(outline([1, "2 Body"], [2, "2.1 a"], [2, "2.2 b"], [1, "1 Intro"], [2, "1.1 c"]))).toEqual(["1 Body", "1.1 a", "1.2 b", "2 Intro", "2.1 c"]);
+    // Versions under a heading without a number.
+    const log = outline([1, "Changelog"], [2, "1.4 Spring"], [3, "1.4.2 Fixed"], [3, "1.4.1 First"]);
+    expect(unnumberHeadings(log)).toBe(0);
+  });
+
+  test("numbered, numbered again and unnumbered, any headings are as they were", () => {
+    let seed = 2;
+    const rand = (n: number) => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n;
+    const words = ["Alpha", "2024 plan", "3 pigs", "7 wolves", "1.5 million", "Beta 2", "100 days", "1.4.2 Fixed"];
+    for (let i = 0; i < 3_000; i++) {
+      const blocks = Array.from({ length: 1 + rand(6) }, () => heading(words[rand(words.length)]!, (1 + rand(3)) as 1 | 2 | 3));
+      const before = texts(blocks);
+      expect(unnumberHeadings(blocks)).toBe(0);
+      numberHeadings(blocks);
+      expect([before, numberHeadings(blocks)]).toEqual([before, 0]);
+      unnumberHeadings(blocks);
+      expect(texts(blocks)).toEqual(before);
+    }
   });
 
   test("shifts levels only when every heading stays within 1 to 3", () => {

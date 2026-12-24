@@ -6,9 +6,9 @@
  * DOM-free, tested in diffview.test.ts.
  */
 import { escapeHtml } from "../../shared/encode";
-import { COMPARE_CELLS } from "../../shared/limits";
+import { COMPARE_STEPS } from "../../shared/limits";
 import { diffArrays, type Budget, type Op } from "./arrays";
-import { statsLabel, words } from "./diff";
+import { diffLines, statsLabel, words } from "./diff";
 
 /** Lines drawn before unchanged ones are folded, and at most. */
 const ROWS = 2_000;
@@ -19,6 +19,8 @@ const CHARS = 1_000_000;
 const LINE_CHARS = 100_000;
 /** Characters looked at for changed words in all; a line past it is marked from its first change to its last. */
 const WORD_CHARS = 400_000;
+/** And steps to find them, beside those for the lines. */
+const WORD_STEPS = COMPARE_STEPS / 4;
 
 const STYLE = {
   same: "color:var(--muted,#777)",
@@ -99,10 +101,22 @@ function endOf(ops: readonly Op[], from: number, kind: Op["kind"]): number {
   return at;
 }
 
+interface Names {
+  a?: string;
+  b?: string;
+}
+
+/** Two texts compared line by line, as HTML; says so when they differ too much to find the least that changed. */
+export function compareHtml(a: string, b: string, names: Names = {}): string {
+  const budget: Budget = { steps: COMPARE_STEPS };
+  const ops = diffLines(a, b, budget);
+  return diffHtml(ops, names, budget.coarse);
+}
+
 /** The diff as a table: line numbers on both sides, a sign, the line; changed words marked. */
-export function diffHtml(ops: readonly Op[], names: { a?: string; b?: string } = {}): string {
+export function diffHtml(ops: readonly Op[], names: Names = {}, coarse = false): string {
   const body: string[] = [];
-  const left: Marking = { cells: COMPARE_CELLS, chars: WORD_CHARS };
+  const left: Marking = { steps: WORD_STEPS, chars: WORD_CHARS };
   const fold = ops.length > ROWS;
   let chars = 0;
   let [aLine, bLine] = [0, 0];
@@ -145,5 +159,6 @@ export function diffHtml(ops: readonly Op[], names: { a?: string; b?: string } =
   }
   if (cut || at < ops.length) body.push(note("… There is more than is shown here."));
   const head = `<p><b>${escapeHtml(statsLabel(ops))}</b>${names.a || names.b ? ` · <span style="${STYLE.del}">${escapeHtml(names.a ?? "a")}</span> → <span style="${STYLE.add}">${escapeHtml(names.b ?? "b")}</span>` : ""}</p>`;
-  return `${head}<table class="plugin-diff" style="border-collapse:collapse;font-family:var(--mono,monospace);font-size:12px;width:100%"><tbody>${body.join("")}</tbody></table>`;
+  const said = coarse ? `<p><i>Compared coarsely: these texts differ in so many places that some lines may be shown as changed that are not.</i></p>` : "";
+  return `${head}${said}<table class="plugin-diff" style="border-collapse:collapse;font-family:var(--mono,monospace);font-size:12px;width:100%"><tbody>${body.join("")}</tbody></table>`;
 }

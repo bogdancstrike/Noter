@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { diffLines } from "./diff";
-import { diffHtml } from "./diffview";
+import { compareHtml, diffHtml } from "./diffview";
 
 describe("diffHtml", () => {
   test("rows, signs, escaped text and word marks", () => {
@@ -56,5 +56,10 @@ describe("what is drawn is bounded", () => {
     const html = diffHtml(diffLines(json(3), json(17)));
     expect(html.length).toBeLessThan(3_000_000);
     expect(process.memoryUsage.rss() - before).toBeLessThan(100e6);
+  });
+  test("too different to find the least that changed, it says so; else it does not", () => {
+    const text = (salt: number) => lines(60_000, (i) => `${(i * 7919 * salt) % 50_021}`);
+    expect(compareHtml(text(3), text(17))).toContain("Compared coarsely");
+    expect(compareHtml("a\nb", "a\nc")).not.toContain("coarsely");
   });
 });

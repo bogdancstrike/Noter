@@ -7,8 +7,8 @@
  */
 import { definePlugin, type PluginAPI } from "../../mainview/plugins/api";
 import { sourceText } from "../common";
-import { blockLabel, blockText, diffLines, pageText, unifiedDiff } from "./diff";
-import { diffHtml } from "./diffview";
+import { blockLabel, blockText, pageText, unifiedDiff } from "./diff";
+import { compareHtml } from "./diffview";
 
 export default definePlugin({
   id: "diff",
@@ -25,7 +25,7 @@ export default definePlugin({
         return;
       }
       last = { a, b, aName, bName };
-      api.ui.showHtml(`Compare: ${aName} → ${bName}`, diffHtml(diffLines(a, b), { a: aName, b: bName }));
+      api.ui.showHtml(`Compare: ${aName} → ${bName}`, compareHtml(a, b, { a: aName, b: bName }));
     };
 
     api.registerCommand({

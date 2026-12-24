@@ -153,9 +153,11 @@ export default definePlugin({
       text,
     });
     const open = () => {
-      Object.assign(memory, freshMemory(), { drafts: memory.drafts, deleted: memory.deleted });
+      Object.assign(memory, freshMemory(), { drafts: memory.drafts, refused: memory.refused, deleted: memory.deleted });
       api.views.open("tasks");
     };
+    // Words half typed are kept before their note is saved, or gives way to another.
+    for (const event of ["note-leave", "note-read"] as const) api.events.on(event, () => memory.finish?.());
     api.registerMenuItem("view", { label: "Tasks", icon: "lucide:list-checks", command: "tasks.open" });
     api.registerCommand({
       id: "open",

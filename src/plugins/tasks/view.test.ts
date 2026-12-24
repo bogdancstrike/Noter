@@ -11,7 +11,8 @@ import { framesAfter } from "../../../test/helpers/work";
 import { startPlugins } from "../../mainview/plugins/host";
 import { closeViewPanel, openViewPanel, refreshView } from "../../mainview/plugins/views";
 import { vaultApi } from "../../mainview/vaulttasks";
-import { activeNote } from "../../mainview/state";
+import { noteRead } from "../../mainview/appevents";
+import { activeNote, file } from "../../mainview/state";
 
 const cards = () => $$(".view-panel .tasks__card").map((card) => $(".tasks__text", card).textContent);
 const card = (text: string) => $$(".view-panel .tasks__card").find((one) => $(".tasks__text", one).textContent === text)!;
@@ -66,6 +67,22 @@ test("Ctrl+Z in a field of the view is the field's own", async () => {
   key("z", { ctrl: true });
   await settle();
   expect(cards()).toEqual(["one", "two"]);
+});
+
+test("words half typed are kept when another note comes to the front, and when the note is saved", async () => {
+  const change = (from: string, to: string) => {
+    click($("button.tasks__edit", card(from)));
+    type($(".view-panel input.tasks__edit") as HTMLInputElement, to);
+  };
+  change("one", "one, longer");
+  await file.new();
+  await until(() => saved().includes("one, longer"));
+  openViewPanel("tasks.tasks", { layout: "board", filter: "open", scope: "all" });
+  await until(() => cards().length === 3);
+  change("two", "two, longer");
+  noteRead();
+  await until(() => saved().includes("two, longer") && cards().includes("two, longer"));
+  expect($$(".view-panel input.tasks__edit")).toHaveLength(0);
 });
 
 test("ten lines typed without a pause are ten tasks", async () => {

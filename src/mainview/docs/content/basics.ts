@@ -91,7 +91,7 @@ Other things worth knowing:
     {
       id: "opening-files",
       title: "Opening Word, PDF and spreadsheet files",
-      body: `**File › Open** (\`Ctrl O\`) also takes documents Noter did not write, and so does dropping one on the window. Each opens as a **new note in its own tab**, titled after the file, with the content as blocks you can edit. A \`.docx\`, \`.csv\` or \`.tsv\` is then **saved back to itself** (\`Ctrl S\`): Word asks once whether to write the .docx or make a Noter note instead, since some things (embeds, plans) have no place in Word; a CSV keeps its delimiter, quotes and BOM. The other formats save as a \`.noter.html\` and leave the original alone. The formats come from the **Word**, **CSV** and **PDF** plugins: with one turned off in Settings › Plugins, opening such a file says which to turn on.
+      body: `**File › Open** (\`Ctrl O\`) also takes documents Noter did not write, and so does dropping one on the window. Each opens as a **new note in its own tab**, titled after the file, with the content as blocks you can edit. A \`.docx\`, \`.csv\` or \`.tsv\` is then **saved back to itself** (\`Ctrl S\`): Word asks once whether to write the .docx or make a Noter note instead, since some things (embeds, plans) have no place in Word; a CSV keeps its delimiter, line ends, encoding and BOM, and every cell you did not change as it was. The other formats save as a \`.noter.html\` and leave the original alone. The formats come from the **Word**, **CSV** and **PDF** plugins: with one turned off in Settings › Plugins, opening such a file says which to turn on.
 
 | File | What you get |
 | --- | --- |

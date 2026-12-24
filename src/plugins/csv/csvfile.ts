@@ -6,8 +6,8 @@
  * Pure, DOM-free; tested in csvfile.test.ts.
  */
 import { runBase } from "../../shared/bases";
-import type { BaseBlock, Block, NoterDoc, TableBlock } from "../../shared/types";
-import { cellText } from "./celltext";
+import type { BaseBlock, Block, JsonValue, NoterDoc, TableBlock } from "../../shared/types";
+import { cellText, fieldText, readerText, shownHtml } from "./celltext";
 import type { CsvStyle, Rows } from "./csv";
 
 const NUMBER = /^[-+]?(\d{1,3}([,.\s]\d{3})*|\d+)([.,]\d+)?%?$/;
@@ -53,6 +53,37 @@ export function looksLikeHeader(rows: Rows): boolean {
 /** A table's cells as plain text, row by row, with the spaces and line breaks they have. */
 export function tableRows(block: TableBlock): Rows {
   return block.rows.map((row) => row.cells.map((cell) => cellText(cell.html)));
+}
+
+/**
+ * The table the back end read, its spaces shown and its header row guessed.
+ * `meta.exact` is then the fields a cell cannot hold as they are (a no-break
+ * space or a tab at a line's edge, Windows line breaks), by the cell's id.
+ */
+export function readied(block: TableBlock, meta: Record<string, JsonValue>): void {
+  const returns = new Map((Array.isArray(meta.returns) ? (meta.returns as [number, number, string][]) : []).map(([row, col, field]) => [`${row} ${col}`, field]));
+  const exact: Record<string, string> = {};
+  block.rows.forEach((row, r) =>
+    row.cells.forEach((cell, c) => {
+      const field = returns.get(`${r} ${c}`) ?? readerText(cell.html);
+      cell.html = shownHtml(field);
+      if (cellText(cell.html) !== field) exact[cell.id] = field;
+    }),
+  );
+  delete meta.returns;
+  meta.exact = exact;
+  meta.header = block.header = looksLikeHeader(tableRows(block));
+}
+
+/** The rows a table is written to its file with: what nobody changed is as it was read. */
+export function fileRows(block: TableBlock, meta: Record<string, JsonValue>): Rows {
+  const exact = new Map(Object.entries((meta.exact ?? {}) as Record<string, string>));
+  return block.rows.map((row) =>
+    row.cells.map((cell) => {
+      const field = exact.get(cell.id);
+      return field === undefined ? cellText(cell.html) : fieldText(cell.html, field);
+    }),
+  );
 }
 
 /** The note's first table (the one a CSV file is written from), or null. */

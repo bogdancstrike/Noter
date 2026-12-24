@@ -9,10 +9,11 @@
  */
 import { code, table, tableRow } from "../../shared/document";
 import type { BaseBlock, NoterDoc, TableBlock } from "../../shared/types";
-import { definePlugin, type FileOpenInfo, type FileWriteContext, type PluginAPI } from "../../mainview/plugins/api";
-import { cellHtml, fromReader } from "./celltext";
+import { definePlugin, type FileOpenInfo, type FileOutput, type FileWriteContext, type PluginAPI } from "../../mainview/plugins/api";
+import { cellHtml } from "./celltext";
 import { csvText, parseCsv, toMarkdownTable, toSqlInserts, type Rows } from "./csv";
-import { baseRows, firstTable, looksLikeHeader, styleOf, tableCount, tableRows } from "./csvfile";
+import { baseRows, fileRows, firstTable, readied, styleOf, tableCount, tableRows } from "./csvfile";
+import { encoded } from "./encoding";
 
 export function rowsToTable(rows: Rows, header = true): TableBlock {
   const block = table(0, 0);
@@ -28,28 +29,32 @@ async function emit(api: PluginAPI, block: TableBlock, text: string, language: s
 }
 
 /** The table a CSV file of the note is written from: the first one (a CSV file holds one). */
-function writeCsv(doc: NoterDoc, ctx: FileWriteContext, extension: ".csv" | ".tsv"): { text: string } {
+function writeCsv(api: PluginAPI, doc: NoterDoc, ctx: FileWriteContext, extension: ".csv" | ".tsv"): FileOutput {
   const block = firstTable(doc);
   if (!block) throw new Error("This note has no table to write as CSV. Insert a table, or export a base from the palette (CSV: Export base as CSV…).");
   const style = styleOf(ctx.meta, extension);
   // An export to a .tsv is tab separated whatever the note came as; a .csv keeps the delimiter it was read with.
   if (extension === ".tsv") style.delimiter = "\t";
   else if (style.delimiter === "\t" && ctx.reason === "export") style.delimiter = ",";
-  return { text: csvText(tableRows(block), style) };
+  const rows = fileRows(block, ctx.meta);
+  const encoding = typeof ctx.meta.encoding === "string" ? ctx.meta.encoding : "utf-8";
+  if (encoding === "utf-8") return { text: csvText(rows, style) };
+  const bytes = encoded(csvText(rows, style), encoding);
+  if (bytes) return { bytes };
+  api.ui.toast("The table has characters the file's old Windows encoding does not: it is written as UTF-8", "info");
+  // The file is UTF-8 from here on, and marked as such: Excel needs the mark.
+  if (ctx.reason === "save") Object.assign(ctx.meta, { encoding: "utf-8", bom: true });
+  return { text: csvText(rows, { ...style, bom: true }) };
 }
 
-/** The table read from a CSV file: its spaces kept, its header row guessed and kept in the note's meta. */
+/** The table read from a CSV file (csvfile.ts, `readied`). */
 function tidyOpened(doc: NoterDoc, info: FileOpenInfo): void {
   const block = firstTable(doc);
-  if (!block) return;
-  for (const row of block.rows) for (const cell of row.cells) cell.html = fromReader(cell.html);
-  const header = looksLikeHeader(tableRows(block));
-  block.header = header;
-  info.meta.header = header;
+  if (block) readied(block, info.meta);
 }
 
 const SAVE_BACK_NOTE =
-  "A CSV file holds one table: the note's first table is written, as plain text, with the delimiter, quotes and line ends the file had. Anything else in the note stays only in Noter (Save as a Noter note keeps it).";
+  "A CSV file holds one table: the note's first table is written, as plain text, with the delimiter, line ends and encoding the file had. Anything else in the note stays only in Noter (Save as a Noter note keeps it).";
 
 export default definePlugin({
   id: "csv",
@@ -77,7 +82,7 @@ export default definePlugin({
       afterOpen: tidyOpened,
       saveBack: whole,
       saveBackNote: SAVE_BACK_NOTE,
-      write: (doc, ctx) => writeCsv(doc, ctx, ".csv"),
+      write: (doc, ctx) => writeCsv(api, doc, ctx, ".csv"),
     });
     api.registerFileType({
       id: "tsv",
@@ -89,7 +94,7 @@ export default definePlugin({
       afterOpen: tidyOpened,
       saveBack: whole,
       saveBackNote: SAVE_BACK_NOTE,
-      write: (doc, ctx) => writeCsv(doc, ctx, ".tsv"),
+      write: (doc, ctx) => writeCsv(api, doc, ctx, ".tsv"),
     });
 
     api.registerCommand({

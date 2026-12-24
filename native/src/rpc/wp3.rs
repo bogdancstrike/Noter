@@ -275,17 +275,22 @@ pub fn import_bytes(b: &Backend, bytes: &[u8], name: &str) -> Result<Imported, S
             if ext == ".csv" && crate::importsheet::looks_like_plan(&rows) {
                 Ok((json!({ "kind": "rows", "name": tools::stem_of(name), "rows": rows }), true))
             } else {
-                let out = crate::importsheet::read_csv(bytes, name);
+                let (text, encoding) = crate::importsheet::decode_text(bytes);
+                let rows = crate::importsheet::parse_csv(&text);
+                let out = crate::importsheet::read_csv(&rows, name);
                 // Kept whole (not cut to the first rows or columns): it can be written back as it came.
                 let whole = out.notes.is_empty();
                 notes.extend(out.notes.iter().cloned());
                 let mut recipe = blocks_recipe(name, out);
-                let text = crate::importsheet::decode_text(bytes);
                 recipe["meta"] = json!({
                     "delimiter": crate::importsheet::detect_separator(&text).to_string(),
-                    "bom": bytes.starts_with(&[0xEF, 0xBB, 0xBF]),
+                    "encoding": encoding,
+                    "bom": encoding_rs::Encoding::for_bom(bytes).is_some(),
                     "whole": whole,
-                    "crlf": text.contains("\r\n"),
+                    // Between rows: a line break inside a cell says nothing about them.
+                    "crlf": text.matches("\r\n").count() > rows.iter().flatten().map(|cell| cell.matches("\r\n").count()).sum::<usize>(),
+                    // Of a table that was cut nothing is written back.
+                    "returns": if whole { crate::importsheet::returns_in(&rows) } else { Vec::new() },
                 });
                 Ok((recipe, false))
             }
