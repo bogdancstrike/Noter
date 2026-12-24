@@ -24,11 +24,33 @@
   "safeId": [
     ["",""],
     ["pgmbx1k2a_-.:Z9","pgmbx1k2a_-.:Z9"],
-    ["a b","a_b"],
-    ["x\"><img src=x onerror=alert(1)>","x___img_src_x_onerror_alert_1__"],
-    ["é😀","___"],
-    ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],
-    ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀b","aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_"]
+    ["a b","a_b_10a3f9f2"],
+    ["x\"><img src=x onerror=alert(1)>","x___img_src_x_onerror_alert_1___0e3f48b5"],
+    ["é😀","____44cc4da1"],
+    ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_5143e6d5"],
+    ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀b","aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_21a470a3"]
+  ],
+  "cssValue": [
+    ["",""],
+    ["#fff","#fff"],
+    ["rgba(1, 2, 3, .5)","rgba(1, 2, 3, .5)"],
+    ["rgb(0 0 0 / 50%)","rgb(0 0 0 / 50%)"],
+    ["'Open Sans', \"Segoe UI\", Noto Sans CJK 中文, Čeština, हिन्दी","'Open Sans', \"Segoe UI\", Noto Sans CJK 中文, Čeština, हिन्दी"],
+    ["currentColor","currentColor"],
+    ["red;} body{display:none","refused"],
+    ["red}</style>","refused"],
+    ["url(https://x.dev/a.png)","refused"],
+    ["URL(#a)","refused"],
+    ["u\\72l(x)","refused"],
+    ["expression(x)","expression(x)"],
+    ["red/**/","refused"],
+    ["<b>","refused"],
+    ["&quot;","refused"],
+    ["a:b","refused"],
+    ["@x","refused"],
+    ["var(--ink)","var(--ink)"],
+    ["a b﻿","a b﻿"],
+    ["x\u0000","refused"]
   ],
   "sanitizeHtml": [
     ["",""],

@@ -70,15 +70,32 @@ export function escapeRegex(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+/** What a colour or a list of fonts is written with: no way out of the declaration it stands in. */
+const CSS_VALUE = /^[\p{L}\p{M}\p{N}\s_,'"#()./%+-]*$/u;
+
+/** A colour or a font from a file, or `fallback` where it is missing or could be read as more than a value. */
+export function cssValue<T>(value: unknown, fallback: T): string | T {
+  return typeof value === "string" && CSS_VALUE.test(value) && !/url\(/i.test(value) ? value : fallback;
+}
+
 /** The longest id kept. */
 const ID_LENGTH = 64;
 
+/** 32-bit FNV-1a over the UTF-16 units, as eight hex digits. */
+function mark(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let at = 0; at < text.length; at += 1) hash = Math.imul(hash ^ text.charCodeAt(at), 0x01000193);
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
 /**
- * An id read from a file: letters, digits, `_ - . :` (any other character
- * becomes `_`), 64 at most; "" when there is none. It may then stand in markup
- * as it is, and the same text always gives the same id, so what names it still does.
+ * An id read from a file: letters, digits, `_ - . :`, 64 at most, so that it may
+ * stand in markup as it is; "" when there is none. Another one has its other
+ * characters written as `_` and a mark of the whole text put after it: the same
+ * text always gives the same id, and two texts two ids.
  */
 export function safeId(value: unknown): string {
   if (typeof value !== "string") return "";
-  return /[^\w.:-]/.test(value) ? value.slice(0, ID_LENGTH).replace(/[^\w.:-]/g, "_") : value.slice(0, ID_LENGTH);
+  if (value.length <= ID_LENGTH && !/[^\w.:-]/.test(value)) return value;
+  return `${value.slice(0, ID_LENGTH - 9).replace(/[^\w.:-]/g, "_")}_${mark(value)}`;
 }

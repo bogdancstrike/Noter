@@ -190,10 +190,33 @@ pub fn len16(text: &str) -> usize {
     crate::js::utf16_len(text)
 }
 
-/// An id read from a file, or a fresh one (`str(value) || newId(prefix)`).
+/// `safeId(value)`: an id read from a file, "" when there is none.
+pub fn id_of<'a>(v: Option<&J<'a>>) -> S<'a> {
+    crate::encode::safe_id(s(v))
+}
+
+/// `cssValue(value, null)`: a colour or a font that is nothing more.
+pub fn css<'a>(v: Option<&J<'a>>) -> Option<S<'a>> {
+    match v {
+        Some(J::Str(s)) if crate::encode::is_css_value(s) => Some(cow(s)),
+        _ => None,
+    }
+}
+
+/// `cssValue(value, fallback)`.
+pub fn css_or<'a>(v: Option<&J<'a>>, fallback: &'static str) -> S<'a> {
+    css(v).unwrap_or(Cow::Borrowed(fallback))
+}
+
+/// `cssValue(value, fallback) || fallback`.
+pub fn css_nonempty<'a>(v: Option<&J<'a>>, fallback: &'static str) -> S<'a> {
+    css(v).filter(|value| !value.is_empty()).unwrap_or(Cow::Borrowed(fallback))
+}
+
+/// An id read from a file, or a fresh one (`safeId(value) || newId(prefix)`).
 pub fn id_or<'a>(v: Option<&J<'a>>, prefix: &str) -> S<'a> {
     match v {
-        Some(J::Str(s)) if !s.is_empty() => cow(s),
+        Some(J::Str(s)) if !s.is_empty() => id_of(v),
         _ => Cow::Owned(new_id(prefix)),
     }
 }
@@ -206,7 +229,7 @@ pub fn new_id(prefix: &str) -> String {
 /// `sanitizeHtml(str(value))`: text with no markup and no entity comes back trimmed.
 pub fn sanitize<'a>(v: Option<&J<'a>>) -> S<'a> {
     let text = s(v);
-    if !text.bytes().any(|b| b == b'<' || b == b'&') {
+    if !text.bytes().any(|b| matches!(b, b'<' | b'>' | b'&')) {
         return trim_cow(text);
     }
     Cow::Owned(crate::render::sanitize::sanitize_html(&text))

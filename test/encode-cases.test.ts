@@ -9,12 +9,12 @@
 import { expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { decodeEntities, escapeHtml, escapeXml, safeId } from "../src/shared/encode";
+import { cssValue, decodeEntities, escapeHtml, escapeXml, safeId } from "../src/shared/encode";
 import { plainText, sanitizeHtml } from "../src/shared/richtext";
 import cases from "./fixtures/encode-cases.json";
 
 const FILE = join(import.meta.dir, "fixtures/encode-cases.json");
-const FUNCTIONS: Record<string, (text: string) => string> = { escapeHtml, escapeXml, decodeEntities, safeId, sanitizeHtml, plainText };
+const FUNCTIONS: Record<string, (text: string) => string> = { escapeHtml, escapeXml, decodeEntities, safeId, cssValue: (text) => cssValue(text, "refused"), sanitizeHtml, plainText };
 
 test("the shared cases come out as the file says", () => {
   const now = Object.fromEntries(Object.entries(cases).map(([name, pairs]) => [name, pairs.map(([text]) => [text!, FUNCTIONS[name]!(text!)])]));

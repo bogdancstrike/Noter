@@ -20,6 +20,7 @@ pub mod index;
 pub mod js;
 pub mod json;
 pub mod norm;
+pub mod old;
 pub mod parts;
 #[cfg(test)]
 mod tests;

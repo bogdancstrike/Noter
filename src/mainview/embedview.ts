@@ -1,5 +1,5 @@
 import { embeddedMarkup } from "../shared/blocks";
-import { BLOCK_LABEL, embedBlock, findBlock, pageById } from "../shared/document";
+import { blockLabel as blockName, embedBlock, findBlock, pageById } from "../shared/document";
 import { blockLabel, embedTitle, pageTrail, resolveEmbed } from "../shared/embeds";
 import { clipOfBlocks } from "../shared/clip";
 import { iconSvg } from "../shared/icons";
@@ -231,7 +231,7 @@ export function pickTarget(
               class: block.kind === "heading" ? `epick__row--h${block.level}` : "",
               onClick: () => choose(page.id, block.id),
             },
-            h("span.epick__kind", { text: BLOCK_LABEL[block.kind] }),
+            h("span.epick__kind", { text: blockName(block) }),
             h("span.epick__label", { text: blockLabel(block, 90) }),
           ),
         ),

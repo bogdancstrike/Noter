@@ -15,7 +15,7 @@ import {
   removeRows,
   type Clip,
 } from "../shared/clip";
-import { BLOCK_LABEL, copyBlocks, findBlock, paragraph } from "../shared/document";
+import { blockLabel, copyBlocks, findBlock, paragraph } from "../shared/document";
 import { descendantCount, isFolder, subtree, type PagePlacement } from "../shared/pagetree";
 import { iconSvg } from "../shared/icons";
 import { pageDropRefusal, pageLanding, pageRoots, vaultBaseName, vaultDropRefusal, vaultMovers, vaultPasteFolder } from "../shared/treemoves";
@@ -548,7 +548,7 @@ function land(what: Dragged, where: DropTarget, copy: boolean): void {
     if (!sites.length) return;
     const moved = sites.map((site) => site.block);
     const label =
-      moved.length === 1 ? `the ${BLOCK_LABEL[moved[0]!.kind].toLowerCase()}` : `${moved.length} blocks`;
+      moved.length === 1 ? `the ${blockLabel(moved[0]!).toLowerCase()}` : `${moved.length} blocks`;
     const takeAway = () => {
       for (const site of sites) {
         const at = site.page.blocks.indexOf(site.block);

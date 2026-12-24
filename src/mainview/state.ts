@@ -41,7 +41,7 @@ import type {
   PageProperty,
 } from "../shared/types";
 import { normalizeProperties } from "../shared/properties";
-import { BLOCK_LABEL, copyBlocks, emptyDoc, findBlock, findDiagram, newBlock, newPage, paragraph } from "../shared/document";import { newFolder } from "../shared/document";
+import { blockLabel, copyBlocks, emptyDoc, findBlock, findDiagram, newBlock, newPage, paragraph } from "../shared/document";import { newFolder } from "../shared/document";
 import {
   canIndent,
   canOutdent,
@@ -1416,7 +1416,7 @@ export const blocks = {
       return false;
     }
     clipboard.hold(clipOfBlocks([site.block]));
-    if (announce) toast(`Copied the ${BLOCK_LABEL[site.block.kind].toLowerCase()}`, "ok");
+    if (announce) toast(`Copied the ${blockLabel(site.block).toLowerCase()}`, "ok");
     return true;
   },
 
@@ -1425,7 +1425,7 @@ export const blocks = {
     const site = findBlock(state.doc, target);
     if (!site || !blocks.copy(target, false)) return;
     blocks.remove(target!);
-    toast(`Cut the ${BLOCK_LABEL[site.block.kind].toLowerCase()}`, "ok");
+    toast(`Cut the ${blockLabel(site.block).toLowerCase()}`, "ok");
   },
 
   /**

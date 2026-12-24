@@ -11,7 +11,7 @@
         "cancelled": false,
         "path": null,
         "message": "Sample note loaded. Save it to keep your changes.",
-        "docText": "<62002 characters, crc32 8870a088: \n{\"version\":3,\"title\":\"Welcome to Noter\",\"print\":{\"size\":\"A4…>"
+        "docText": "<62002 characters, crc32 db5862a9: \n{\"version\":4,\"title\":\"Welcome to Noter\",\"print\":{\"size\":\"A4…>"
       }
     },
     { "call": "fileInfo", "answer": { "recent": [], "firstRun": false } }

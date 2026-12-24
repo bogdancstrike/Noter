@@ -2,7 +2,10 @@
 //! The one place these rules live in the back end; the window's are in
 //! `src/shared/encode.ts`. Both run `test/fixtures/encode-cases.json`.
 
+use crate::js::is_js_space;
+use regex::Regex;
 use std::borrow::Cow;
+use std::sync::OnceLock;
 
 /// `escapeHtml`: text for the inside of an element or a quoted attribute.
 pub fn escape_html(text: &str) -> String {
@@ -111,17 +114,32 @@ pub fn decode_entities(text: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
+/// `cssValue`: whether a colour or a font from a file can be read as nothing but a value.
+pub fn is_css_value(text: &str) -> bool {
+    fn mark(c: char) -> bool {
+        static MARKS: OnceLock<Regex> = OnceLock::new();
+        let marks = MARKS.get_or_init(|| Regex::new(r"^[\p{L}\p{M}\p{N}]$").expect("the pattern compiles"));
+        marks.is_match(c.encode_utf8(&mut [0; 4]))
+    }
+    let ok = |c: char| {
+        c.is_ascii_alphanumeric() || matches!(c, '_' | ',' | '\'' | '"' | '#' | '(' | ')' | '.' | '/' | '%' | '+' | '-') || is_js_space(c) || (!c.is_ascii() && mark(c))
+    };
+    text.chars().all(ok) && !text.to_ascii_lowercase().contains("url(")
+}
+
 /// The longest id kept, in UTF-16 units.
 const ID_LENGTH: usize = 64;
 
-/// `safeId`: letters, digits, `_ - . :` (any other character, by its UTF-16 units, becomes `_`), 64 at most.
+/// `safeId`: letters, digits, `_ - . :`, 64 at most; another id has its other
+/// characters written as `_` and a mark of the whole text (32-bit FNV-1a) after it.
 pub fn safe_id(text: Cow<'_, str>) -> Cow<'_, str> {
     let ok = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ':');
     if text.len() <= ID_LENGTH && text.chars().all(ok) {
         return text;
     }
     let units = text.chars().flat_map(|c| std::iter::repeat_n(if ok(c) { c } else { '_' }, c.len_utf16()));
-    Cow::Owned(units.take(ID_LENGTH).collect())
+    let hash = text.encode_utf16().fold(0x811c_9dc5u32, |hash, unit| (hash ^ u32::from(unit)).wrapping_mul(0x0100_0193));
+    Cow::Owned(units.take(ID_LENGTH - 9).collect::<String>() + &format!("_{hash:08x}"))
 }
 
 #[cfg(test)]
@@ -145,6 +163,7 @@ mod tests {
         run("escapeXml", &|text| escape_xml(text));
         run("decodeEntities", &|text| decode_entities(text).into_owned());
         run("safeId", &|text| safe_id(text.into()).into_owned());
+        run("cssValue", &|text| if is_css_value(text) { text.to_owned() } else { "refused".to_owned() });
         run("sanitizeHtml", &|text| sanitize_html(text));
         run("sanitizeHtml", &|text| sanitize_html(&sanitize_html(text)));
         run("plainText", &|text| plain_text(text));

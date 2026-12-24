@@ -38,7 +38,7 @@ import {
   type TokenContext,
 } from "./exportpresets";
 import { cssString, escapeHtml, escapeRegex } from "./encode";
-import { DOC_SCRIPT_ID, printCss } from "./serialize";
+import { DOC_SCRIPT_ID, PAGE_POLICY, printCss } from "./serialize";
 import type { DocPage, NoterDoc } from "./types";
 
 /* ------------------------------------------------------------------ *
@@ -380,6 +380,7 @@ export function presetHtml(doc: NoterDoc, preset: ExportPreset, options: PresetH
 <html lang="en">
 <head>
 <meta charset="utf-8" />
+${PAGE_POLICY}
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="generator" content="Noter export preset: ${escapeHtml(preset.name)}" />
 <title>${escapeHtml(ctx.title)}</title>

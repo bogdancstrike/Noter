@@ -1163,9 +1163,6 @@ class DocxWriter {
       case "image":
         this.pendingBookmarks.push(block.id);
         return this.image(block, section);
-      case "project":
-        this.pendingBookmarks.push(block.id);
-        return this.kindBlock(block, section);
       // Embeds and bases are live views of other pages; Word gets what
       // they show as text (shared/embeds.ts, shared/bases.ts).
       case "embed": {
@@ -1219,6 +1216,9 @@ class DocxWriter {
             )
             .join("")
         );
+      default:
+        this.pendingBookmarks.push(block.id);
+        return this.kindBlock(block, section);
     }
   }
 

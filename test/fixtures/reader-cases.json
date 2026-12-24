@@ -1,0 +1,1421 @@
+[
+ {
+  "name": "an old note's links are escaped once again",
+  "raw": {
+   "version": 3,
+   "title": "T",
+   "pages": [
+    {
+     "id": "pg1",
+     "title": "P",
+     "blocks": [
+      {
+       "kind": "paragraph",
+       "id": "a",
+       "html": "<a href=\"https://x.dev/?a=1&amp;amp;amp;b=2&amp;c=3\">l</a> &amp;amp; words"
+      },
+      {
+       "kind": "paragraph",
+       "id": "b",
+       "html": "<a href=\"https://x.dev/?q=&amp;amp;quot;hi&amp;amp;quot;\">l</a>"
+      },
+      {
+       "kind": "cover",
+       "id": "c",
+       "title": "<a href=\"https://x.dev/?a&amp;amp;b\">l</a>",
+       "subtitle": "",
+       "fields": []
+      },
+      {
+       "kind": "code",
+       "id": "d",
+       "text": "<a href=\"?a&amp;amp;b\">"
+      }
+     ]
+    }
+   ]
+  },
+  "doc": {
+   "version": 4,
+   "title": "T",
+   "print": {
+    "size": "A4",
+    "margin": {
+     "top": 22,
+     "right": 20,
+     "bottom": 28,
+     "left": 20
+    },
+    "headerLeft": "",
+    "headerRight": "",
+    "pageNumbers": true,
+    "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+    "fontSize": 11,
+    "accent": "#2563eb",
+    "ink": "#111111"
+   },
+   "pages": [
+    {
+     "id": "pg1",
+     "title": "P",
+     "showTitle": true,
+     "role": "content",
+     "orientation": "portrait",
+     "level": 0,
+     "folderKind": "",
+     "properties": [],
+     "blocks": [
+      {
+       "kind": "paragraph",
+       "id": "a",
+       "html": "<a href=\"https://x.dev/?a=1&amp;b=2&amp;c=3\">l</a> &amp;amp; words"
+      },
+      {
+       "kind": "paragraph",
+       "id": "b",
+       "html": "<a href=\"https://x.dev/?q=&quot;hi&quot;\">l</a>"
+      },
+      {
+       "kind": "cover",
+       "id": "c",
+       "title": "<a href=\"https://x.dev/?a&amp;b\">l</a>",
+       "subtitle": "",
+       "stripe": "#222222",
+       "fields": []
+      },
+      {
+       "kind": "code",
+       "id": "d",
+       "text": "<a href=\"?a&amp;amp;b\">",
+       "language": ""
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "a note written now keeps an address that holds the text &amp;",
+  "raw": {
+   "version": 4,
+   "title": "T",
+   "pages": [
+    {
+     "id": "pg1",
+     "title": "P",
+     "blocks": [
+      {
+       "kind": "paragraph",
+       "id": "a",
+       "html": "<a href=\"https://x.dev/?q=&amp;amp;\">l</a>"
+      }
+     ]
+    }
+   ]
+  },
+  "doc": {
+   "version": 4,
+   "title": "T",
+   "print": {
+    "size": "A4",
+    "margin": {
+     "top": 22,
+     "right": 20,
+     "bottom": 28,
+     "left": 20
+    },
+    "headerLeft": "",
+    "headerRight": "",
+    "pageNumbers": true,
+    "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+    "fontSize": 11,
+    "accent": "#2563eb",
+    "ink": "#111111"
+   },
+   "pages": [
+    {
+     "id": "pg1",
+     "title": "P",
+     "showTitle": true,
+     "role": "content",
+     "orientation": "portrait",
+     "level": 0,
+     "folderKind": "",
+     "properties": [],
+     "blocks": [
+      {
+       "kind": "paragraph",
+       "id": "a",
+       "html": "<a href=\"https://x.dev/?q=&amp;amp;\">l</a>"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "ids are safe in markup and what names them still does",
+  "raw": {
+   "version": 4,
+   "title": "T",
+   "pages": [
+    {
+     "id": "pg \"><img src=x onerror=alert(1)>",
+     "title": "P",
+     "blocks": [
+      {
+       "kind": "paragraph",
+       "id": "p\"><img src=x onerror=alert(1)>",
+       "html": "<a href=\"#pg &quot;&gt;&lt;img src=x onerror=alert(1)&gt;\">page</a> <a href=\"#wiki:A b\">w</a> <a href=\"#none here\">n</a>"
+      },
+      {
+       "kind": "list",
+       "id": "é",
+       "items": [
+        {
+         "id": "\"><img src=x onerror=alert(1)>",
+         "html": "one"
+        }
+       ]
+      },
+      {
+       "kind": "table",
+       "id": "t\"><img src=x onerror=alert(1)>",
+       "rows": [
+        {
+         "id": "r\"><img src=x onerror=alert(1)>",
+         "cells": [
+          {
+           "id": "c\"><img src=x onerror=alert(1)>",
+           "html": "x"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "kind": "embed",
+       "id": "e\"><img src=x onerror=alert(1)>",
+       "pageId": "pg \"><img src=x onerror=alert(1)>",
+       "blockId": "p\"><img src=x onerror=alert(1)>"
+      },
+      {
+       "kind": "graph",
+       "id": "g\"><img src=x onerror=alert(1)>",
+       "pageIds": [
+        "pg \"><img src=x onerror=alert(1)>",
+        "gone"
+       ]
+      },
+      {
+       "kind": "base",
+       "id": "ba",
+       "source": {
+        "scope": "subtree",
+        "pageId": "pg \"><img src=x onerror=alert(1)>"
+       }
+      },
+      {
+       "kind": "contents",
+       "id": "co",
+       "auto": false,
+       "entries": [
+        {
+         "id": "ce\"><img src=x onerror=alert(1)>",
+         "text": "t",
+         "target": "pg \"><img src=x onerror=alert(1)>"
+        }
+       ]
+      },
+      {
+       "kind": "board",
+       "id": "bo",
+       "columns": [
+        {
+         "id": "进行中",
+         "title": "Doing"
+        },
+        {
+         "id": "已完成",
+         "title": "Done"
+        }
+       ],
+       "cards": [
+        {
+         "id": "k\"><img src=x onerror=alert(1)>",
+         "title": "c",
+         "column": "已完成",
+         "subtasks": [
+          {
+           "id": "s\"><img src=x onerror=alert(1)>",
+           "title": "s"
+          }
+         ],
+         "comments": [
+          {
+           "id": "m\"><img src=x onerror=alert(1)>",
+           "text": "m",
+           "at": ""
+          }
+         ],
+         "attachments": [
+          {
+           "id": "f\"><img src=x onerror=alert(1)>",
+           "name": "n",
+           "src": "https://x.dev/a.png",
+           "mime": "image/png"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "kind": "sequence",
+       "id": "sq",
+       "sequence": {
+        "actors": [
+         {
+          "id": "a\"><img src=x onerror=alert(1)>",
+          "name": "A",
+          "kind": "participant"
+         },
+         {
+          "id": "b",
+          "name": "B",
+          "kind": "participant"
+         }
+        ],
+        "steps": [
+         {
+          "kind": "message",
+          "id": "m\"><img src=x onerror=alert(1)>",
+          "from": "a\"><img src=x onerror=alert(1)>",
+          "to": "b",
+          "label": "hi"
+         },
+         {
+          "kind": "note",
+          "id": "n\"><img src=x onerror=alert(1)>",
+          "over": [
+           "a\"><img src=x onerror=alert(1)>"
+          ],
+          "text": "n"
+         }
+        ]
+       }
+      },
+      {
+       "kind": "diagram",
+       "id": "dg",
+       "diagram": {
+        "elements": [
+         {
+          "kind": "node",
+          "id": "n\"><img src=x onerror=alert(1)>",
+          "group": "g\"><img src=x onerror=alert(1)>",
+          "label": "A"
+         },
+         {
+          "kind": "entity",
+          "id": "en\"><img src=x onerror=alert(1)>",
+          "name": "E",
+          "fields": [
+           {
+            "id": "f\"><img src=x onerror=alert(1)>",
+            "name": "id"
+           }
+          ]
+         },
+         {
+          "kind": "link",
+          "id": "l\"><img src=x onerror=alert(1)>",
+          "from": {
+           "nodeId": "n\"><img src=x onerror=alert(1)>"
+          },
+          "to": {
+           "nodeId": "en\"><img src=x onerror=alert(1)>",
+           "field": "f\"><img src=x onerror=alert(1)>"
+          },
+          "marks": [
+           {
+            "id": "mk\"><img src=x onerror=alert(1)>"
+           }
+          ]
+         },
+         {
+          "kind": "rack",
+          "id": "rk\"><img src=x onerror=alert(1)>",
+          "units": 4,
+          "items": [
+           {
+            "id": "i\"><img src=x onerror=alert(1)>",
+            "label": "s",
+            "unit": 1,
+            "size": 1
+           }
+          ]
+         },
+         {
+          "kind": "legend",
+          "id": "lg\"><img src=x onerror=alert(1)>",
+          "entries": [
+           {
+            "id": "le\"><img src=x onerror=alert(1)>",
+            "label": "x"
+           }
+          ]
+         }
+        ]
+       }
+      }
+     ],
+     "threads": [
+      {
+       "id": "t1",
+       "anchor": {
+        "blockId": "p\"><img src=x onerror=alert(1)>",
+        "field": 0,
+        "start": 0,
+        "end": 1,
+        "quote": "p"
+       },
+       "comments": [
+        {
+         "id": "c\"><img src=x onerror=alert(1)>",
+         "author": "A",
+         "at": "",
+         "text": "hello"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "doc": {
+   "version": 4,
+   "title": "T",
+   "print": {
+    "size": "A4",
+    "margin": {
+     "top": 22,
+     "right": 20,
+     "bottom": 28,
+     "left": 20
+    },
+    "headerLeft": "",
+    "headerRight": "",
+    "pageNumbers": true,
+    "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+    "fontSize": 11,
+    "accent": "#2563eb",
+    "ink": "#111111"
+   },
+   "pages": [
+    {
+     "threads": [
+      {
+       "id": "t1",
+       "anchor": {
+        "blockId": "p___img_src_x_onerror_alert_1___939a879d",
+        "field": 0,
+        "start": 0,
+        "end": 1,
+        "quote": "p"
+       },
+       "comments": [
+        {
+         "id": "c___img_src_x_onerror_alert_1___631ec2f4",
+         "author": "A",
+         "at": "",
+         "text": "hello"
+        }
+       ]
+      }
+     ],
+     "id": "pg____img_src_x_onerror_alert_1___37604952",
+     "title": "P",
+     "showTitle": true,
+     "role": "content",
+     "orientation": "portrait",
+     "level": 0,
+     "folderKind": "",
+     "properties": [],
+     "blocks": [
+      {
+       "kind": "paragraph",
+       "id": "p___img_src_x_onerror_alert_1___939a879d",
+       "html": "<a href=\"#pg____img_src_x_onerror_alert_1___37604952\">page</a> <a href=\"#wiki:A b\">w</a> <a href=\"#none here\">n</a>"
+      },
+      {
+       "kind": "list",
+       "id": "__6c0b6c44",
+       "style": "bullet",
+       "items": [
+        {
+         "id": "___img_src_x_onerror_alert_1___03170f53",
+         "html": "one",
+         "indent": 0,
+         "done": false
+        }
+       ]
+      },
+      {
+       "kind": "table",
+       "id": "t___img_src_x_onerror_alert_1___06ab8f51",
+       "header": true,
+       "style": "grid",
+       "rows": [
+        {
+         "id": "r___img_src_x_onerror_alert_1___21cb54e3",
+         "cells": [
+          {
+           "id": "c___img_src_x_onerror_alert_1___631ec2f4",
+           "html": "x"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "kind": "embed",
+       "id": "e___img_src_x_onerror_alert_1___18da42aa",
+       "pageId": "pg____img_src_x_onerror_alert_1___37604952",
+       "blockId": "p___img_src_x_onerror_alert_1___939a879d"
+      },
+      {
+       "kind": "graph",
+       "id": "g___img_src_x_onerror_alert_1___6c34c858",
+       "pageIds": [
+        "pg____img_src_x_onerror_alert_1___37604952"
+       ],
+       "mode": "links",
+       "caption": ""
+      },
+      {
+       "kind": "base",
+       "id": "ba",
+       "title": "",
+       "source": {
+        "scope": "subtree",
+        "pageId": "pg____img_src_x_onerror_alert_1___37604952"
+       },
+       "filters": [],
+       "match": "all",
+       "sort": [],
+       "groupBy": null,
+       "columns": [],
+       "view": "table",
+       "search": "",
+       "boardColumns": []
+      },
+      {
+       "kind": "contents",
+       "id": "co",
+       "title": "Contents",
+       "auto": false,
+       "depth": 2,
+       "entries": [
+        {
+         "id": "ce___img_src_x_onerror_alert_1___34ea5c63",
+         "number": "",
+         "text": "t",
+         "level": 0,
+         "page": "",
+         "target": "pg____img_src_x_onerror_alert_1___37604952"
+        }
+       ]
+      },
+      {
+       "kind": "board",
+       "id": "bo",
+       "title": "",
+       "columns": [
+        {
+         "id": "____eb86d23d",
+         "title": "Doing"
+        },
+        {
+         "id": "____00206a11",
+         "title": "Done"
+        }
+       ],
+       "cards": [
+        {
+         "id": "k___img_src_x_onerror_alert_1___b697894c",
+         "title": "c",
+         "column": "____00206a11",
+         "deadline": null,
+         "description": "",
+         "subtasks": [
+          {
+           "id": "s___img_src_x_onerror_alert_1___0aa40e24",
+           "title": "s",
+           "done": false,
+           "children": []
+          }
+         ],
+         "comments": [
+          {
+           "id": "m___img_src_x_onerror_alert_1___460dbf22",
+           "text": "m",
+           "at": ""
+          }
+         ],
+         "attachments": [
+          {
+           "id": "f___img_src_x_onerror_alert_1___256746a7",
+           "name": "n",
+           "src": "https://x.dev/a.png",
+           "mime": "image/png"
+          }
+         ],
+         "labels": []
+        }
+       ]
+      },
+      {
+       "kind": "sequence",
+       "id": "sq",
+       "caption": "",
+       "sequence": {
+        "actors": [
+         {
+          "id": "a___img_src_x_onerror_alert_1___ea06e846",
+          "name": "A",
+          "kind": "participant",
+          "color": "#4f46e5"
+         },
+         {
+          "id": "b",
+          "name": "B",
+          "kind": "participant",
+          "color": "#4f46e5"
+         }
+        ],
+        "steps": [
+         {
+          "kind": "message",
+          "id": "m___img_src_x_onerror_alert_1___460dbf22",
+          "from": "a___img_src_x_onerror_alert_1___ea06e846",
+          "to": "b",
+          "label": "hi",
+          "arrow": "sync",
+          "activate": false,
+          "deactivate": false
+         },
+         {
+          "kind": "note",
+          "id": "n___img_src_x_onerror_alert_1___ed392cff",
+          "text": "n",
+          "over": [
+           "a___img_src_x_onerror_alert_1___ea06e846"
+          ],
+          "side": "right"
+         }
+        ],
+        "spacing": 170,
+        "activations": true,
+        "numbered": false,
+        "background": "#ffffff"
+       }
+      },
+      {
+       "kind": "diagram",
+       "id": "dg",
+       "caption": "",
+       "diagram": {
+        "canvas": {
+         "width": 900,
+         "height": 520,
+         "background": "#ffffff",
+         "grid": 10,
+         "showGrid": false,
+         "snap": true,
+         "autoFit": true
+        },
+        "elements": [
+         {
+          "kind": "node",
+          "id": "n___img_src_x_onerror_alert_1___ed392cff",
+          "group": "g___img_src_x_onerror_alert_1___6c34c858",
+          "x": 0,
+          "y": 0,
+          "w": 160,
+          "h": 80,
+          "shape": "round",
+          "label": "A",
+          "text": "",
+          "icon": null,
+          "iconPlacement": "top",
+          "iconSize": 28,
+          "iconColor": null,
+          "fill": "#eef2ff",
+          "stroke": "#4f46e5",
+          "strokeWidth": 1.5,
+          "dashed": false,
+          "radius": 10,
+          "textColor": "#1e293b",
+          "fontSize": 14,
+          "align": "center",
+          "opacity": 1,
+          "shadow": false,
+          "status": "default"
+         },
+         {
+          "kind": "entity",
+          "id": "en___img_src_x_onerror_alert_1___6034df6c",
+          "group": null,
+          "x": 0,
+          "y": 0,
+          "w": 220,
+          "h": 61,
+          "name": "E",
+          "note": "",
+          "fields": [
+           {
+            "id": "f___img_src_x_onerror_alert_1___256746a7",
+            "name": "id",
+            "type": "",
+            "key": "none",
+            "required": false
+           }
+          ],
+          "fill": "#ffffff",
+          "headerFill": "#4f46e5",
+          "headerText": "#ffffff",
+          "stroke": "#4f46e5",
+          "textColor": "#1e293b",
+          "fontSize": 13,
+          "radius": 8,
+          "shadow": false
+         },
+         {
+          "kind": "link",
+          "id": "l___img_src_x_onerror_alert_1___3a0417d9",
+          "group": null,
+          "from": {
+           "nodeId": "n___img_src_x_onerror_alert_1___ed392cff",
+           "port": "auto",
+           "anchor": null,
+           "field": null,
+           "x": 0,
+           "y": 0
+          },
+          "to": {
+           "nodeId": "en___img_src_x_onerror_alert_1___6034df6c",
+           "port": "auto",
+           "anchor": null,
+           "field": "f___img_src_x_onerror_alert_1___256746a7",
+           "x": 0,
+           "y": 0
+          },
+          "points": [],
+          "router": "orthogonal",
+          "arrowStart": "none",
+          "arrowEnd": "arrow",
+          "label": "",
+          "stroke": "#64748b",
+          "strokeWidth": 1.6,
+          "dash": "solid",
+          "fontSize": 12,
+          "cable": null,
+          "fromPort": "",
+          "toPort": "",
+          "status": "none",
+          "weight": "",
+          "dce": "from",
+          "autoMarks": true,
+          "marks": [
+           {
+            "id": "mk___img_src_x_onerror_alert_1___15e26377",
+            "kind": "tag",
+            "t": 0.5,
+            "side": 0,
+            "size": 1,
+            "color": null,
+            "text": "",
+            "glyph": "lock",
+            "icon": null,
+            "reverse": false
+           }
+          ]
+         },
+         {
+          "kind": "rack",
+          "id": "rk___img_src_x_onerror_alert_1___54d0317c",
+          "group": null,
+          "x": 0,
+          "y": 0,
+          "w": 420,
+          "h": 107,
+          "title": "",
+          "units": 4,
+          "numbering": true,
+          "labelSide": "right",
+          "labelWidth": 180,
+          "leaders": true,
+          "items": [
+           {
+            "id": "i___img_src_x_onerror_alert_1___113fdc7e",
+            "label": "s",
+            "kind": "server",
+            "unit": 1,
+            "size": 1,
+            "color": null
+           }
+          ],
+          "frame": "#3b4048",
+          "textColor": "#1e293b",
+          "fontSize": 13
+         },
+         {
+          "kind": "legend",
+          "id": "lg___img_src_x_onerror_alert_1___f533c03e",
+          "group": null,
+          "x": 0,
+          "y": 0,
+          "w": 240,
+          "h": 70,
+          "title": "Legend",
+          "entries": [
+           {
+            "id": "le___img_src_x_onerror_alert_1___949d960c",
+            "label": "x",
+            "stroke": "#1e293b",
+            "strokeWidth": 1.6,
+            "dash": "solid",
+            "router": "straight"
+           }
+          ],
+          "fill": "#ffffff",
+          "stroke": "#94a3b8",
+          "textColor": "#1e293b",
+          "fontSize": 13
+         }
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "a colour or a font that is more than a value is the default one",
+  "raw": {
+   "version": 4,
+   "title": "T",
+   "print": {
+    "fontFamily": "Noto Sans CJK 中文, serif",
+    "accent": "red}</style><img src=x onerror=alert(1)>",
+    "ink": "red; } * { display: none"
+   },
+   "pages": [
+    {
+     "id": "pg1",
+     "title": "P",
+     "blocks": [
+      {
+       "kind": "cover",
+       "id": "c",
+       "title": "t",
+       "stripe": "red}</style><img src=x onerror=alert(1)>",
+       "fields": []
+      },
+      {
+       "kind": "timeline",
+       "id": "tl",
+       "columns": [
+        "1"
+       ],
+       "rows": [
+        {
+         "id": "r",
+         "label": "r",
+         "bars": [
+          {
+           "id": "b",
+           "label": "b",
+           "from": 0,
+           "to": 0,
+           "color": "red}</style><img src=x onerror=alert(1)>"
+          },
+          {
+           "id": "b2",
+           "label": "b",
+           "from": 0,
+           "to": 0,
+           "color": "rgb(0 0 0 / 50%)"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "kind": "sequence",
+       "id": "sq",
+       "sequence": {
+        "background": "red}</style><img src=x onerror=alert(1)>",
+        "actors": [
+         {
+          "id": "a",
+          "name": "A",
+          "kind": "participant",
+          "color": "red}</style><img src=x onerror=alert(1)>"
+         }
+        ],
+        "steps": []
+       }
+      },
+      {
+       "kind": "diagram",
+       "id": "dg",
+       "diagram": {
+        "canvas": {
+         "background": "red}</style><img src=x onerror=alert(1)>"
+        },
+        "elements": [
+         {
+          "kind": "node",
+          "id": "n",
+          "fill": "red}</style><img src=x onerror=alert(1)>",
+          "stroke": "red}</style><img src=x onerror=alert(1)>",
+          "textColor": "red}</style><img src=x onerror=alert(1)>",
+          "iconColor": "red}</style><img src=x onerror=alert(1)>"
+         },
+         {
+          "kind": "node",
+          "id": "n2",
+          "fill": "",
+          "iconColor": "#fff"
+         },
+         {
+          "kind": "text",
+          "id": "x",
+          "text": "t",
+          "color": "red}</style><img src=x onerror=alert(1)>"
+         },
+         {
+          "kind": "zone",
+          "id": "z",
+          "fill": "red}</style><img src=x onerror=alert(1)>",
+          "stroke": "red}</style><img src=x onerror=alert(1)>",
+          "labelColor": "red}</style><img src=x onerror=alert(1)>"
+         },
+         {
+          "kind": "link",
+          "id": "l",
+          "from": {
+           "x": 1,
+           "y": 1
+          },
+          "to": {
+           "x": 9,
+           "y": 9
+          },
+          "stroke": "red}</style><img src=x onerror=alert(1)>",
+          "marks": [
+           {
+            "id": "m",
+            "color": "red}</style><img src=x onerror=alert(1)>"
+           },
+           {
+            "id": "m2",
+            "color": "#123"
+           }
+          ]
+         },
+         {
+          "kind": "entity",
+          "id": "e",
+          "name": "E",
+          "fields": [
+           {
+            "id": "f",
+            "name": "id"
+           }
+          ],
+          "fill": "red}</style><img src=x onerror=alert(1)>",
+          "headerFill": "red}</style><img src=x onerror=alert(1)>",
+          "headerText": "red}</style><img src=x onerror=alert(1)>",
+          "stroke": "red}</style><img src=x onerror=alert(1)>",
+          "textColor": "red}</style><img src=x onerror=alert(1)>"
+         },
+         {
+          "kind": "rack",
+          "id": "r",
+          "units": 4,
+          "frame": "red}</style><img src=x onerror=alert(1)>",
+          "textColor": "red}</style><img src=x onerror=alert(1)>",
+          "items": [
+           {
+            "id": "i",
+            "unit": 1,
+            "size": 1,
+            "color": "red}</style><img src=x onerror=alert(1)>"
+           }
+          ]
+         },
+         {
+          "kind": "legend",
+          "id": "g",
+          "fill": "red}</style><img src=x onerror=alert(1)>",
+          "stroke": "red}</style><img src=x onerror=alert(1)>",
+          "textColor": "red}</style><img src=x onerror=alert(1)>",
+          "entries": [
+           {
+            "id": "le",
+            "label": "x",
+            "stroke": "red}</style><img src=x onerror=alert(1)>"
+           }
+          ]
+         }
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "doc": {
+   "version": 4,
+   "title": "T",
+   "print": {
+    "size": "A4",
+    "margin": {
+     "top": 22,
+     "right": 20,
+     "bottom": 28,
+     "left": 20
+    },
+    "headerLeft": "",
+    "headerRight": "",
+    "pageNumbers": true,
+    "fontFamily": "Noto Sans CJK 中文, serif",
+    "fontSize": 11,
+    "accent": "#2563eb",
+    "ink": "#111111"
+   },
+   "pages": [
+    {
+     "id": "pg1",
+     "title": "P",
+     "showTitle": true,
+     "role": "content",
+     "orientation": "portrait",
+     "level": 0,
+     "folderKind": "",
+     "properties": [],
+     "blocks": [
+      {
+       "kind": "cover",
+       "id": "c",
+       "title": "t",
+       "subtitle": "",
+       "stripe": "#222222",
+       "fields": []
+      },
+      {
+       "kind": "timeline",
+       "id": "tl",
+       "columns": [
+        "1"
+       ],
+       "marker": null,
+       "labelWidth": 150,
+       "rows": [
+        {
+         "id": "r",
+         "label": "r",
+         "bars": [
+          {
+           "id": "b",
+           "label": "b",
+           "from": 0,
+           "to": 0,
+           "color": "#54c6f9"
+          },
+          {
+           "id": "b2",
+           "label": "b",
+           "from": 0,
+           "to": 0,
+           "color": "rgb(0 0 0 / 50%)"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "kind": "sequence",
+       "id": "sq",
+       "caption": "",
+       "sequence": {
+        "actors": [
+         {
+          "id": "a",
+          "name": "A",
+          "kind": "participant",
+          "color": "#4f46e5"
+         }
+        ],
+        "steps": [],
+        "spacing": 170,
+        "activations": true,
+        "numbered": false,
+        "background": "#ffffff"
+       }
+      },
+      {
+       "kind": "diagram",
+       "id": "dg",
+       "caption": "",
+       "diagram": {
+        "canvas": {
+         "width": 900,
+         "height": 520,
+         "background": "#ffffff",
+         "grid": 10,
+         "showGrid": false,
+         "snap": true,
+         "autoFit": true
+        },
+        "elements": [
+         {
+          "kind": "node",
+          "id": "n",
+          "group": null,
+          "x": 0,
+          "y": 0,
+          "w": 160,
+          "h": 80,
+          "shape": "round",
+          "label": "",
+          "text": "",
+          "icon": null,
+          "iconPlacement": "top",
+          "iconSize": 28,
+          "iconColor": null,
+          "fill": "#eef2ff",
+          "stroke": "#4f46e5",
+          "strokeWidth": 1.5,
+          "dashed": false,
+          "radius": 10,
+          "textColor": "#1e293b",
+          "fontSize": 14,
+          "align": "center",
+          "opacity": 1,
+          "shadow": false,
+          "status": "default"
+         },
+         {
+          "kind": "node",
+          "id": "n2",
+          "group": null,
+          "x": 0,
+          "y": 0,
+          "w": 160,
+          "h": 80,
+          "shape": "round",
+          "label": "",
+          "text": "",
+          "icon": null,
+          "iconPlacement": "top",
+          "iconSize": 28,
+          "iconColor": "#fff",
+          "fill": "",
+          "stroke": "#4f46e5",
+          "strokeWidth": 1.5,
+          "dashed": false,
+          "radius": 10,
+          "textColor": "#1e293b",
+          "fontSize": 14,
+          "align": "center",
+          "opacity": 1,
+          "shadow": false,
+          "status": "default"
+         },
+         {
+          "kind": "text",
+          "id": "x",
+          "group": null,
+          "x": 0,
+          "y": 0,
+          "w": 240,
+          "h": 60,
+          "text": "t",
+          "fontSize": 14,
+          "color": "#1e293b",
+          "align": "left",
+          "bold": false,
+          "italic": false,
+          "lineHeight": 1.45
+         },
+         {
+          "kind": "zone",
+          "id": "z",
+          "group": null,
+          "x": 0,
+          "y": 0,
+          "w": 300,
+          "h": 200,
+          "label": "",
+          "style": "corner",
+          "fill": "#6366f1",
+          "stroke": "#6366f1",
+          "dashed": true,
+          "radius": 14,
+          "opacity": 0.08,
+          "labelColor": "#4f46e5",
+          "fontSize": 13,
+          "shape": "rect",
+          "security": ""
+         },
+         {
+          "kind": "link",
+          "id": "l",
+          "group": null,
+          "from": {
+           "nodeId": null,
+           "port": "auto",
+           "anchor": null,
+           "field": null,
+           "x": 1,
+           "y": 1
+          },
+          "to": {
+           "nodeId": null,
+           "port": "auto",
+           "anchor": null,
+           "field": null,
+           "x": 9,
+           "y": 9
+          },
+          "points": [],
+          "router": "orthogonal",
+          "arrowStart": "none",
+          "arrowEnd": "arrow",
+          "label": "",
+          "stroke": "#64748b",
+          "strokeWidth": 1.6,
+          "dash": "solid",
+          "fontSize": 12,
+          "cable": null,
+          "fromPort": "",
+          "toPort": "",
+          "status": "none",
+          "weight": "",
+          "dce": "from",
+          "autoMarks": true,
+          "marks": [
+           {
+            "id": "m",
+            "kind": "tag",
+            "t": 0.5,
+            "side": 0,
+            "size": 1,
+            "color": null,
+            "text": "",
+            "glyph": "lock",
+            "icon": null,
+            "reverse": false
+           },
+           {
+            "id": "m2",
+            "kind": "tag",
+            "t": 0.5,
+            "side": 0,
+            "size": 1,
+            "color": "#123",
+            "text": "",
+            "glyph": "lock",
+            "icon": null,
+            "reverse": false
+           }
+          ]
+         },
+         {
+          "kind": "entity",
+          "id": "e",
+          "group": null,
+          "x": 0,
+          "y": 0,
+          "w": 220,
+          "h": 61,
+          "name": "E",
+          "note": "",
+          "fields": [
+           {
+            "id": "f",
+            "name": "id",
+            "type": "",
+            "key": "none",
+            "required": false
+           }
+          ],
+          "fill": "#ffffff",
+          "headerFill": "#4f46e5",
+          "headerText": "#ffffff",
+          "stroke": "#4f46e5",
+          "textColor": "#1e293b",
+          "fontSize": 13,
+          "radius": 8,
+          "shadow": false
+         },
+         {
+          "kind": "rack",
+          "id": "r",
+          "group": null,
+          "x": 0,
+          "y": 0,
+          "w": 420,
+          "h": 107,
+          "title": "",
+          "units": 4,
+          "numbering": true,
+          "labelSide": "right",
+          "labelWidth": 180,
+          "leaders": true,
+          "items": [
+           {
+            "id": "i",
+            "label": "",
+            "kind": "server",
+            "unit": 1,
+            "size": 1,
+            "color": null
+           }
+          ],
+          "frame": "#3b4048",
+          "textColor": "#1e293b",
+          "fontSize": 13
+         },
+         {
+          "kind": "legend",
+          "id": "g",
+          "group": null,
+          "x": 0,
+          "y": 0,
+          "w": 240,
+          "h": 70,
+          "title": "Legend",
+          "entries": [
+           {
+            "id": "le",
+            "label": "x",
+            "stroke": "#1e293b",
+            "strokeWidth": 1.6,
+            "dash": "solid",
+            "router": "straight"
+           }
+          ],
+          "fill": "#ffffff",
+          "stroke": "#94a3b8",
+          "textColor": "#1e293b",
+          "fontSize": 13
+         }
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "a block of a kind not known is kept as it was read, one Noter no longer has is left out",
+  "raw": {
+   "version": 9,
+   "title": "T",
+   "pages": [
+    {
+     "id": "pg1",
+     "title": "P",
+     "blocks": [
+      {
+       "kind": "spaceship",
+       "crew": [
+        "Ann",
+        {
+         "id": "x y"
+        }
+       ],
+       "id": "s 1",
+       "html": "<i onclick=x>up",
+       "n": 1.5
+      },
+      {
+       "kind": "analytics",
+       "id": "an"
+      },
+      {
+       "kind": "",
+       "id": "none"
+      },
+      {
+       "kind": 4,
+       "id": "none"
+      },
+      {
+       "kind": "paragraph",
+       "id": "p",
+       "html": "<div>a</div><div>b</div> <img src=x onerror=alert(1) \">"
+      }
+     ]
+    }
+   ]
+  },
+  "doc": {
+   "version": 4,
+   "title": "T",
+   "print": {
+    "size": "A4",
+    "margin": {
+     "top": 22,
+     "right": 20,
+     "bottom": 28,
+     "left": 20
+    },
+    "headerLeft": "",
+    "headerRight": "",
+    "pageNumbers": true,
+    "fontFamily": "'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif",
+    "fontSize": 11,
+    "accent": "#2563eb",
+    "ink": "#111111"
+   },
+   "pages": [
+    {
+     "id": "pg1",
+     "title": "P",
+     "showTitle": true,
+     "role": "content",
+     "orientation": "portrait",
+     "level": 0,
+     "folderKind": "",
+     "properties": [],
+     "blocks": [
+      {
+       "kind": "spaceship",
+       "crew": [
+        "Ann",
+        {
+         "id": "x y"
+        }
+       ],
+       "id": "s_1_8c7c1095",
+       "html": "<i onclick=x>up",
+       "n": 1.5
+      },
+      {
+       "kind": "paragraph",
+       "id": "p",
+       "html": "a<br>b<br> &lt;img src=x onerror=alert(1) \"&gt;"
+      }
+     ]
+    }
+   ]
+  }
+ }
+]

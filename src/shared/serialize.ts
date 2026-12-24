@@ -25,6 +25,8 @@ import { normalizeLevels } from "./pagetree";
 import { normalizeProperties } from "./properties";
 import { renderDiagram } from "./render";
 import { makeRack, rackHeightFor } from "./rack";
+import { cssString, cssValue, safeId } from "./encode";
+import { repaired } from "./oldnotes";
 import { escapeHtml, richTextCss, sanitizeHtml } from "./richtext";
 import { codeTokenCss } from "./codehighlight";
 import { isDiagramCode } from "./mdinput";
@@ -133,7 +135,7 @@ function pageCss(print: PrintSetup): string {
   const margin = `${top}mm ${right}mm ${bottom}mm ${left}mm`;
   const runner = (content: string) =>
     content
-      ? `content: "${content.replace(/["\\]/g, "\\$&")}"; font-size: 7.5pt; color: #999; letter-spacing: 0.04em;`
+      ? `content: ${cssString(content)}; font-size: 7.5pt; color: #999; letter-spacing: 0.04em;`
       : `content: none;`;
 
   return `
@@ -484,12 +486,19 @@ function bodyMarkup(doc: NoterDoc, options: HtmlOptions): string {
     .join("\n");
 }
 
+/**
+ * What a saved page may load: its pictures, wherever they are. It carries
+ * its styles, and has no script, font or frame, so nothing else ever runs in it.
+ */
+export const PAGE_POLICY = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: https: http: file:; style-src 'unsafe-inline'" />`;
+
 export function toHtml(doc: NoterDoc, savedAt = new Date(), options: HtmlOptions = {}): string {
   const stamp = savedAt.toISOString().slice(0, 16).replace("T", " ");
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
+${PAGE_POLICY}
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="generator" content="${GENERATOR}" />
 <title>${escapeHtml(doc.title || "Note")}</title>
@@ -556,7 +565,8 @@ function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback
 
 function endpoint(value: unknown, known: Set<string>): Endpoint {
   const raw = (value ?? {}) as Record<string, unknown>;
-  const nodeId = typeof raw.nodeId === "string" && known.has(raw.nodeId) ? raw.nodeId : null;
+  const named = safeId(raw.nodeId);
+  const nodeId = named && known.has(named) ? named : null;
   const anchorIn = (raw.anchor ?? null) as Record<string, unknown> | null;
   // An anchor is a fraction of the box, so it is only ever 0..1, and it
   // means nothing without something to be a fraction of.
@@ -571,7 +581,7 @@ function endpoint(value: unknown, known: Set<string>): Endpoint {
     nodeId,
     port: oneOf(raw.port, ["auto", "top", "right", "bottom", "left"] as const, "auto"),
     anchor,
-    field: nodeId && typeof raw.field === "string" ? raw.field : null,
+    field: nodeId && typeof raw.field === "string" ? safeId(raw.field) : null,
     x: num(raw.x, 0),
     y: num(raw.y, 0),
   };
@@ -604,7 +614,7 @@ function rackItems(value: unknown, units: number): RackItem[] {
     const spans = Array.from({ length: size }, (_, at) => unit + at);
     if (spans.some((at) => taken.has(at))) continue;
     spans.forEach((at) => taken.add(at));
-    let id = str(item.id);
+    let id = safeId(item.id);
     if (!id || seen.has(id)) id = newId("ru");
     seen.add(id);
     out.push({
@@ -613,7 +623,7 @@ function rackItems(value: unknown, units: number): RackItem[] {
       kind: oneOf(item.kind, RACK_DEVICE_KINDS, "server"),
       unit,
       size,
-      color: typeof item.color === "string" && item.color ? item.color : null,
+      color: cssValue(item.color, null) || null,
     });
   }
   return out;
@@ -626,7 +636,7 @@ function entityFields(value: unknown): EntityField[] {
     .map((field) => {
       const raw = field as Record<string, unknown>;
       return makeField({
-        id: str(raw.id) || newId("f"),
+        id: safeId(raw.id) || newId("f"),
         name: str(raw.name),
         type: str(raw.type),
         key: oneOf(raw.key, FIELD_KEYS, "none"),
@@ -652,7 +662,7 @@ function linkMarks(value: unknown): LinkMark[] {
   return value.flatMap((raw) => {
     if (!raw || typeof raw !== "object") return [];
     const mark = raw as Record<string, unknown>;
-    let id = str(mark.id);
+    let id = safeId(mark.id);
     if (!id || seen.has(id)) id = newId("mk");
     seen.add(id);
     const side = num(mark.side, 0);
@@ -663,7 +673,7 @@ function linkMarks(value: unknown): LinkMark[] {
         t: Math.max(0, Math.min(1, num(mark.t, 0.5))),
         side: side < 0 ? -1 : side > 0 ? 1 : 0,
         size: Math.max(0.5, Math.min(2.5, num(mark.size, 1))),
-        color: typeof mark.color === "string" && mark.color ? mark.color : null,
+        color: cssValue(mark.color, null) || null,
         text: str(mark.text).slice(0, 24),
         glyph: str(mark.glyph, "lock"),
         icon: typeof mark.icon === "string" && mark.icon ? mark.icon : null,
@@ -680,7 +690,7 @@ export function normalizeDiagram(raw: unknown): Diagram {
   const canvas = { ...defaultCanvas() };
   canvas.width = Math.max(120, num(canvasIn.width, canvas.width));
   canvas.height = Math.max(120, num(canvasIn.height, canvas.height));
-  canvas.background = str(canvasIn.background, canvas.background);
+  canvas.background = cssValue(canvasIn.background, canvas.background);
   canvas.grid = Math.max(2, num(canvasIn.grid, canvas.grid));
   canvas.showGrid = bool(canvasIn.showGrid, false);
   canvas.snap = bool(canvasIn.snap, true);
@@ -698,7 +708,7 @@ export function normalizeDiagram(raw: unknown): Diagram {
       (element.kind === "node" || element.kind === "entity") &&
       typeof element.id === "string"
     ) {
-      nodeIds.add(element.id);
+      nodeIds.add(safeId(element.id));
     }
   }
 
@@ -706,10 +716,10 @@ export function normalizeDiagram(raw: unknown): Diagram {
   for (const item of elementsIn) {
     if (!item || typeof item !== "object") continue;
     const element = item as Record<string, unknown>;
-    let id = str(element.id);
+    let id = safeId(element.id);
     if (!id || seen.has(id)) id = newId();
     seen.add(id);
-    const group = typeof element.group === "string" ? element.group : null;
+    const group = typeof element.group === "string" ? safeId(element.group) : null;
 
     switch (element.kind) {
       case "node":
@@ -731,13 +741,13 @@ export function normalizeDiagram(raw: unknown): Diagram {
               "top",
             ),
             iconSize: num(element.iconSize, 28),
-            iconColor: typeof element.iconColor === "string" ? element.iconColor : null,
-            fill: str(element.fill, "#eef2ff"),
-            stroke: str(element.stroke, "#4f46e5"),
+            iconColor: cssValue(element.iconColor, null),
+            fill: cssValue(element.fill, "#eef2ff"),
+            stroke: cssValue(element.stroke, "#4f46e5"),
             strokeWidth: num(element.strokeWidth, 1.5),
             dashed: bool(element.dashed, false),
             radius: num(element.radius, 10),
-            textColor: str(element.textColor, "#1e293b"),
+            textColor: cssValue(element.textColor, "#1e293b"),
             fontSize: num(element.fontSize, 14),
             align: oneOf(element.align, ["left", "center", "right"] as const, "center"),
             opacity: num(element.opacity, 1),
@@ -757,7 +767,7 @@ export function normalizeDiagram(raw: unknown): Diagram {
             h: Math.max(16, num(element.h, 60)),
             text: str(element.text),
             fontSize: num(element.fontSize, 14),
-            color: str(element.color, "#1e293b"),
+            color: cssValue(element.color, "#1e293b"),
             align: oneOf(element.align, ["left", "center", "right"] as const, "left"),
             bold: bool(element.bold, false),
             italic: bool(element.italic, false),
@@ -776,12 +786,12 @@ export function normalizeDiagram(raw: unknown): Diagram {
             h: Math.max(40, num(element.h, 200)),
             label: str(element.label),
             style: oneOf(element.style, ZONE_STYLES, "corner"),
-            fill: str(element.fill, "#6366f1"),
-            stroke: str(element.stroke, "#6366f1"),
+            fill: cssValue(element.fill, "#6366f1"),
+            stroke: cssValue(element.stroke, "#6366f1"),
             dashed: bool(element.dashed, true),
             radius: num(element.radius, 14),
             opacity: num(element.opacity, 0.08),
-            labelColor: str(element.labelColor, "#4f46e5"),
+            labelColor: cssValue(element.labelColor, "#4f46e5"),
             fontSize: num(element.fontSize, 13),
             shape: oneOf(element.shape, ZONE_SHAPES, "rect"),
             security: securityLevel(element.security),
@@ -798,7 +808,7 @@ export function normalizeDiagram(raw: unknown): Diagram {
             arrowStart: oneOf(element.arrowStart, ARROWS, "none"),
             arrowEnd: oneOf(element.arrowEnd, ARROWS, "arrow"),
             label: str(element.label),
-            stroke: str(element.stroke, "#64748b"),
+            stroke: cssValue(element.stroke, "#64748b"),
             strokeWidth: num(element.strokeWidth, 1.6),
             // Links used to carry a plain `dashed` flag; a file written
             // before dash patterns existed comes back as a dashed line.
@@ -827,11 +837,11 @@ export function normalizeDiagram(raw: unknown): Diagram {
           name: str(element.name, "Entity"),
           note: str(element.note),
           fields: fields.length ? fields : [makeField()],
-          fill: str(element.fill, "#ffffff"),
-          headerFill: str(element.headerFill, "#4f46e5"),
-          headerText: str(element.headerText, "#ffffff"),
-          stroke: str(element.stroke, "#4f46e5"),
-          textColor: str(element.textColor, "#1e293b"),
+          fill: cssValue(element.fill, "#ffffff"),
+          headerFill: cssValue(element.headerFill, "#4f46e5"),
+          headerText: cssValue(element.headerText, "#ffffff"),
+          stroke: cssValue(element.stroke, "#4f46e5"),
+          textColor: cssValue(element.textColor, "#1e293b"),
           fontSize: num(element.fontSize, 13),
           radius: num(element.radius, 8),
           shadow: bool(element.shadow, false),
@@ -857,8 +867,8 @@ export function normalizeDiagram(raw: unknown): Diagram {
           labelWidth: Math.max(0, num(element.labelWidth, 180)),
           leaders: bool(element.leaders, true),
           items: rackItems(element.items, units),
-          frame: str(element.frame, "#3b4048"),
-          textColor: str(element.textColor, "#1e293b"),
+          frame: cssValue(element.frame, "#3b4048"),
+          textColor: cssValue(element.textColor, "#1e293b"),
           fontSize: Math.max(6, num(element.fontSize, 13)),
         });
         // A height too short for its units is grown, not squashed.
@@ -872,9 +882,9 @@ export function normalizeDiagram(raw: unknown): Diagram {
         const entries: LegendEntry[] = entriesIn.map((row) => {
           const entry = (row ?? {}) as Record<string, unknown>;
           return {
-            id: str(entry.id) || newId("le"),
+            id: safeId(entry.id) || newId("le"),
             label: str(entry.label),
-            stroke: str(entry.stroke, "#1e293b"),
+            stroke: cssValue(entry.stroke, "#1e293b"),
             strokeWidth: num(entry.strokeWidth, 1.6),
             dash: oneOf(entry.dash, LINK_DASHES, "solid"),
             router: oneOf(entry.router, ROUTERS, "straight"),
@@ -889,9 +899,9 @@ export function normalizeDiagram(raw: unknown): Diagram {
           h: Math.max(40, num(element.h, legendHeight(entries.length))),
           title: str(element.title, "Legend"),
           entries,
-          fill: str(element.fill, "#ffffff"),
-          stroke: str(element.stroke, "#94a3b8"),
-          textColor: str(element.textColor, "#1e293b"),
+          fill: cssValue(element.fill, "#ffffff"),
+          stroke: cssValue(element.stroke, "#94a3b8"),
+          textColor: cssValue(element.textColor, "#1e293b"),
           fontSize: num(element.fontSize, 13),
         });
         diagram.elements.push(legend);
@@ -916,7 +926,7 @@ function migrateIcon(id: string): string {
 function normalizeListItem(raw: unknown): ListItem {
   const item = (raw ?? {}) as Record<string, unknown>;
   return {
-    id: str(item.id) || newId("li"),
+    id: safeId(item.id) || newId("li"),
     html: sanitizeHtml(str(item.html)),
     indent: Math.max(0, Math.min(3, Math.round(num(item.indent, 0)))),
     done: bool(item.done, false),
@@ -928,10 +938,10 @@ function normalizeRow(raw: unknown, columns: number): TableRow {
   const cellsIn = Array.isArray(row.cells) ? row.cells : [];
   const cells = cellsIn.map((cell) => {
     const value = (cell ?? {}) as Record<string, unknown>;
-    return { id: str(value.id) || newId("td"), html: sanitizeHtml(str(value.html)) };
+    return { id: safeId(value.id) || newId("td"), html: sanitizeHtml(str(value.html)) };
   });
   while (cells.length < columns) cells.push({ id: newId("td"), html: "" });
-  return { id: str(row.id) || newId("tr"), cells: cells.slice(0, columns) };
+  return { id: safeId(row.id) || newId("tr"), cells: cells.slice(0, columns) };
 }
 
 /* ------------------------------------------------------------------ *
@@ -949,12 +959,12 @@ function normalizeSteps(raw: unknown, known: Set<string>): SequenceStep[] {
     const step = (entry ?? {}) as Record<string, unknown>;
     if (step.kind === "note") {
       const over = (Array.isArray(step.over) ? step.over : [])
-        .map((id) => str(id))
+        .map((id) => safeId(id))
         .filter((id) => known.has(id));
       if (!over.length) continue;
       steps.push(
         makeNote({
-          id: str(step.id) || undefined,
+          id: safeId(step.id) || undefined,
           text: str(step.text),
           over,
           side: oneOf(step.side, NOTE_SIDES, "right"),
@@ -962,33 +972,33 @@ function normalizeSteps(raw: unknown, known: Set<string>): SequenceStep[] {
       );
     } else if (step.kind === "divider") {
       const divider = makeDivider(str(step.label));
-      if (str(step.id)) divider.id = str(step.id);
+      if (safeId(step.id)) divider.id = safeId(step.id);
       steps.push(divider);
     } else if (step.kind === "fragment") {
       const sectionsIn = Array.isArray(step.sections) ? step.sections : [];
       const sections: SequenceSection[] = sectionsIn.map((section) => {
         const row = (section ?? {}) as Record<string, unknown>;
         return makeSection({
-          id: str(row.id) || undefined,
+          id: safeId(row.id) || undefined,
           label: str(row.label),
           steps: normalizeSteps(row.steps, known),
         });
       });
       steps.push(
         makeFragment({
-          id: str(step.id) || undefined,
+          id: safeId(step.id) || undefined,
           frame: oneOf(step.frame, FRAGMENT_KINDS, "alt"),
           label: str(step.label),
           sections: sections.length ? sections : [makeSection()],
         }),
       );
     } else {
-      const from = str(step.from);
-      const to = str(step.to);
+      const from = safeId(step.from);
+      const to = safeId(step.to);
       if (!known.has(from) || !known.has(to)) continue;
       steps.push(
         makeMessage({
-          id: str(step.id) || undefined,
+          id: safeId(step.id) || undefined,
           from,
           to,
           label: str(step.label),
@@ -1011,10 +1021,10 @@ export function normalizeSequence(raw: unknown): SequenceDiagram {
   const actors = actorsIn.map((entry) => {
     const actor = (entry ?? {}) as Record<string, unknown>;
     return makeActor({
-      id: str(actor.id) || undefined,
+      id: safeId(actor.id) || undefined,
       name: str(actor.name, "Participant"),
       kind: oneOf(actor.kind, ACTOR_KINDS, "participant"),
-      color: str(actor.color, "#4f46e5") || "#4f46e5",
+      color: cssValue(actor.color, "#4f46e5") || "#4f46e5",
     });
   });
   const known = new Set(actors.map((actor) => actor.id));
@@ -1024,11 +1034,14 @@ export function normalizeSequence(raw: unknown): SequenceDiagram {
     spacing: Math.max(90, Math.min(420, Math.round(num(input.spacing, 170)))),
     activations: bool(input.activations, true),
     numbered: bool(input.numbered, false),
-    background: str(input.background, "#ffffff") || "#ffffff",
+    background: cssValue(input.background, "#ffffff") || "#ffffff",
   };
 }
 
-/** A plugin-kind block whose plugin is off: as read, deep-copied, only an id made if it had none. */
+/** Kinds Noter no longer has: their blocks are left out. */
+const RETIRED_KINDS: ReadonlySet<string> = new Set(["analytics"]);
+
+/** A block nothing here can read: as read, deep-copied, only an id made if it had none. */
 function keptAsRead(block: Record<string, unknown>, id: string): Block {
   const copy = JSON.parse(JSON.stringify(block)) as Record<string, unknown>;
   if (copy.id !== id) copy.id = id;
@@ -1038,7 +1051,7 @@ function keptAsRead(block: Record<string, unknown>, id: string): Block {
 function normalizeBlock(raw: unknown): Block | null {
   if (!raw || typeof raw !== "object") return null;
   const block = raw as Record<string, unknown>;
-  const id = str(block.id) || newId("b");
+  const id = safeId(block.id) || newId("b");
 
   switch (block.kind) {
     case "heading":
@@ -1130,11 +1143,11 @@ function normalizeBlock(raw: unknown): Block | null {
         id,
         title: sanitizeHtml(str(block.title)),
         subtitle: str(block.subtitle),
-        stripe: str(block.stripe, "#222222"),
+        stripe: cssValue(block.stripe, "#222222"),
         fields: fieldsIn.map((field) => {
           const entry = (field ?? {}) as Record<string, unknown>;
           return {
-            id: str(entry.id) || newId("cf"),
+            id: safeId(entry.id) || newId("cf"),
             label: str(entry.label),
             value: str(entry.value),
           };
@@ -1152,12 +1165,12 @@ function normalizeBlock(raw: unknown): Block | null {
         entries: entriesIn.map((entry) => {
           const row = (entry ?? {}) as Record<string, unknown>;
           return {
-            id: str(row.id) || newId("ce"),
+            id: safeId(row.id) || newId("ce"),
             number: str(row.number),
             text: str(row.text),
             level: Math.max(0, Math.min(3, Math.round(num(row.level, 0)))),
             page: str(row.page),
-            target: str(row.target),
+            target: safeId(row.target),
           };
         }),
       };
@@ -1178,30 +1191,22 @@ function normalizeBlock(raw: unknown): Block | null {
           const entry = (row ?? {}) as Record<string, unknown>;
           const barsIn = Array.isArray(entry.bars) ? entry.bars : [];
           return {
-            id: str(entry.id) || newId("gr"),
+            id: safeId(entry.id) || newId("gr"),
             label: str(entry.label),
             bars: barsIn.map((bar) => {
               const item = (bar ?? {}) as Record<string, unknown>;
               const from = Math.max(0, Math.min(width - 1, Math.round(num(item.from, 0))));
               return {
-                id: str(item.id) || newId("bar"),
+                id: safeId(item.id) || newId("bar"),
                 label: str(item.label),
                 from,
                 to: Math.max(from, Math.min(width - 1, Math.round(num(item.to, from)))),
-                color: str(item.color, "#54c6f9") || "#54c6f9",
+                color: cssValue(item.color, "#54c6f9") || "#54c6f9",
               };
             }),
           };
         }),
       };
-    }
-    // A block of a plugin's own top-level kind (the planner's "project"):
-    // read by its plugin when it is on; kept exactly as it was read when
-    // it is off, so saving the note leaves it as it was (pluginblocks.ts).
-    case "project": {
-      const format = kindFormat(block.kind);
-      if (format?.normalize) return format.normalize(block, id);
-      return keptAsRead(block, id);
     }
     case "embed":
       return normalizeEmbed(block, id);
@@ -1224,7 +1229,7 @@ function normalizeBlock(raw: unknown): Block | null {
         kind: "graph",
         id,
         pageIds: Array.isArray(block.pageIds)
-          ? [...new Set(block.pageIds.filter((entry): entry is string => typeof entry === "string" && entry !== ""))]
+          ? [...new Set(block.pageIds.map(safeId).filter(Boolean))]
           : null,
         mode: oneOf(block.mode, GRAPH_MODES, "links"),
         caption: str(block.caption),
@@ -1233,8 +1238,15 @@ function normalizeBlock(raw: unknown): Block | null {
     // plugin's business (shared/pluginblocks.ts). The Rust reader does the same.
     case "plugin":
       return { kind: "plugin", id, type: str(block.type), data: jsonValue(block.data ?? null), text: str(block.text) };
-    default:
-      return null;
+    // A block of a plugin's own top-level kind (the planner's "project"):
+    // read by its plugin when it is on. Kept exactly as it was read when it
+    // is off, and so is a kind this version does not know (a newer Noter's),
+    // so saving the note leaves it as it was (pluginblocks.ts).
+    default: {
+      const kind = str(block.kind);
+      if (!kind || RETIRED_KINDS.has(kind)) return null;
+      return kindFormat(kind)?.normalize?.(block, id) ?? keptAsRead(block, id);
+    }
   }
 }
 
@@ -1247,10 +1259,14 @@ function normalizePage(raw: unknown, fallbackTitle: string): DocPage {
   const comments = normalizeComments(page.comments);
   // Review threads (shared/comments.ts), likewise only where there are some.
   const threads = normalizeThreads(page.threads);
+  for (const thread of threads) {
+    thread.anchor.blockId = safeId(thread.anchor.blockId);
+    for (const comment of thread.comments) comment.id = safeId(comment.id);
+  }
   return {
     ...(comments.length ? { comments } : {}),
     ...(threads.length ? { threads } : {}),
-    id: str(page.id) || newId("pg"),
+    id: safeId(page.id) || newId("pg"),
     title: str(page.title, fallbackTitle) || fallbackTitle,
     // Notes written before pages had a role showed every title, and
     // that is still the sensible default for a body page.
@@ -1300,16 +1316,16 @@ function normalizePrint(raw: unknown): PrintSetup {
     headerLeft: str(setup.headerLeft),
     headerRight: str(setup.headerRight),
     pageNumbers: bool(setup.pageNumbers, true),
-    fontFamily: str(setup.fontFamily, fallback.fontFamily) || fallback.fontFamily,
+    fontFamily: cssValue(setup.fontFamily, fallback.fontFamily) || fallback.fontFamily,
     fontSize: Math.max(6, Math.min(24, num(setup.fontSize, fallback.fontSize))),
-    accent: str(setup.accent, fallback.accent) || fallback.accent,
-    ink: str(setup.ink, fallback.ink) || fallback.ink,
+    accent: cssValue(setup.accent, fallback.accent) || fallback.accent,
+    ink: cssValue(setup.ink, fallback.ink) || fallback.ink,
   };
 }
 
 export function normalizeDoc(raw: unknown): NoterDoc | null {
   if (!raw || typeof raw !== "object") return null;
-  const input = raw as Record<string, unknown>;
+  const input = repaired(raw as Record<string, unknown>);
   const title = str(input.title, "Untitled note") || "Untitled note";
 
   // Version 1: one canvas, no pages. The drawing becomes a diagram block.

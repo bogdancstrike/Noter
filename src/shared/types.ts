@@ -15,7 +15,8 @@ import type { PageFact, TextHit } from "./workspacequery";
  * can ride along inside the HTML file it saves to.
  * ------------------------------------------------------------------ */
 
-export const DOC_VERSION = 3;
+/** 4: a link's address is escaped once (oldnotes.ts). */
+export const DOC_VERSION = 4;
 
 /** Saved documents are HTML files; the double extension marks ours. */
 export const FILE_EXT = ".noter.html";
