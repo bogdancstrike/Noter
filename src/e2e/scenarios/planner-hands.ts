@@ -151,6 +151,31 @@ scenario("Planner by hand: Ctrl S saves what is half typed in a field or a cell,
   t.equal(missing, [], "not in the file after Ctrl S");
 });
 
+scenario("Planner by hand: Ctrl S half way through a name or a note, and typing goes on where it was", async (t) => {
+  const path = await openPlan(t, "PH go on", toHtml(projectDoc(smallPlan("PH go on"))));
+  const keep = async (has: (project: Project) => boolean, what: string) => {
+    await t.key("ctrl+s");
+    await t.waitFor(async () => has(await planIn(t, path)) || null, 5000, `${what} in the file`);
+    await sleep(500);
+  };
+  await t.doubleClick(cell("t2", "name")!);
+  await t.waitFor(editBox, 3000, "the cell open");
+  await t.key("ctrl+a");
+  await t.type("Drawing up the ");
+  await keep((project) => taskOf(project, "t2").name === "Drawing up the", "the first words");
+  await t.type("plan");
+  t.equal(editBox()?.value, "Drawing up the plan", "the cell after typing on");
+  await t.key("Return");
+  await keep((project) => taskOf(project, "t2").name === "Drawing up the plan", "the whole name");
+
+  await details(t, "t1");
+  await retype(t, "pl-d-notes", "Ask Dan");
+  await t.key("Left");
+  await keep((project) => taskOf(project, "t1").notes === "Ask Dan", "the note");
+  await t.type("iela a");
+  t.equal(el("pl-d-notes")?.value, "Ask Daiela an", "the notes after typing on");
+});
+
 scenario("Planner by hand: a flat plan of 300 tasks leaves room for its sheet", async (t) => {
   const project = emptyProject("PH flat", "2026-01-05");
   project.tasks = Array.from({ length: 300 }, (_, i) => makeTask({ id: `f${i}`, uid: i + 1, name: `Task ${i}`, duration: 1 + (i % 5), start: "2026-01-05", links: i ? [{ taskId: `f${i - 1}`, type: "FS", lag: 0 }] : [] }));
