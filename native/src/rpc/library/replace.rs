@@ -471,7 +471,8 @@ fn plan_file(edit: &Value, path: &str, rendered: Option<&Value>) -> Result<Next,
         }
     }
     let bytes = std::fs::read(path).map_err(|e| fs_error(&e, "open", path))?;
-    let before = String::from_utf8_lossy(&bytes).into_owned();
+    // Written back, a byte that is not UTF-8 would be lost.
+    let Ok(before) = String::from_utf8(bytes) else { return Ok(Next::Refused("The file is not UTF-8 text, so writing it would lose characters.".into())) };
     let changes = edit.get("changes").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
     if edit.get("format").and_then(Value::as_str) == Some("md") || is_markdown(path) {
         return Ok(match apply_text_changes(&before, changes) {
