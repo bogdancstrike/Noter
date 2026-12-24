@@ -225,7 +225,8 @@ change is kept. Three letters in the filter, the same `<input>` element.
 - `diff.ts`: past `COMPARE_CELLS` unequal stretches are shown whole.
 - Files that could not be read for search are counted in the answer, and Find in
   Notes says *2 notes could not be read* with their names.
-- Patterns on disk: ADR-0004. The search copies what it needs and lets the
+- Patterns on disk: ADR-0004 (`fancy-regex` with a step limit takes the place of
+  `regress`; look-around and back-references keep working). The search copies what it needs and lets the
   store's lock go before it matches.
 
 **Proof.** The crafted files of the parsers report, small, in the test: a message

@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-24
-**Deciders:** bogdan
+**Deciders:** the audit of 2026-12-24, on the owner's brief
 
 ## Context
 

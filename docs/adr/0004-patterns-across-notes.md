@@ -1,8 +1,8 @@
-# ADR-0004: Patterns across notes run in linear time
+# ADR-0004: Every pattern across notes has a bound
 
 **Status:** Accepted
 **Date:** 2026-12-24
-**Deciders:** bogdan
+**Deciders:** the audit of 2026-12-24, on the owner's brief (stable, low resource use)
 
 ## Context
 
@@ -14,29 +14,28 @@ with such a part pinned every core and held the library's lock until a restart.
 
 ## Decision
 
-1. Patterns over the notes on disk run in `regex` only. `regress` is removed,
-   the file masks too move to `regex`.
-2. `\b` without case is written `(?-u:\b)`. JavaScript's handling of `ſ` and the
-   Kelvin sign is given up.
-3. Look-around and back-references are refused in words: *Across notes, a
-   pattern cannot look around ((?=, (?<=) or repeat a group (\1). Find on this
-   page can.*
-4. In the window, where the engine backtracks, a search has a time budget
-   checked between pieces of text (`limits.ts`).
+1. `regex` stays the engine for every pattern it can read. `\b` without case is
+   translated for it, so ordinary patterns never leave linear time. The file
+   masks use it too.
+2. Look-around and back-references go to `fancy-regex` in place of `regress`: it
+   counts its backtracking and gives up at a limit (`limits.rs`). The feature stays.
+3. A note on which the limit is reached is counted, and Find in Notes says so.
+   Replace never changes a note it could not search to the end.
+4. The search lets the store's lock go before it matches, and an answer nobody
+   waits for any more stops at the next note.
+5. In the window, where the engine backtracks without a count, a search has a
+   time budget checked between pieces of text (`limits.ts`).
 
 ## Options considered
 
-| | `regex` only (chosen) | Keep `regress`, count its steps | Run it in a process that can be killed |
+| | `regex` only | Keep `regress` | `fancy-regex` with a limit (chosen) |
 | --- | --- | --- | --- |
-| Always ends | Yes | Not offered by the crate; a fork to keep | Yes |
-| Look-around across notes | No | Yes | Yes, until the deadline |
-| Cost | A dependency less | High | A program more, the notes sent to it |
+| Always ends | Yes | No: the crate offers no limit | Yes |
+| Look-around across notes | No: a feature lost | Yes | Yes |
+| Dependencies | One less | The same | The same (one swapped) |
 
 ## Consequences
 
-- A documented ability is lost (TASKS 133.11.2, docs/PERFORMANCE-HISTORY.md).
-- Every search across notes ends, in time that follows the size of the vault.
-
-## To revisit
-
-If someone needs look-around across notes: the separate process.
+- Every search across notes ends.
+- Where `fancy-regex` and JavaScript read a rare pattern differently, the page's
+  own Find is JavaScript's; the known differences are listed in docs/SEARCH.md.
